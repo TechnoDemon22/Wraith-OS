@@ -2,14 +2,15 @@ name: ci
 
 # Every push: lint + unit tests (a few minutes).
 # ISO builds (about an hour) run when you:
-#   - push a tag named build-<tools>-<anything>, e.g. build-none-1 or
-#     build-default-2 (<tools> is none, headless or default), or
-#   - start this workflow by hand: Actions > ci > Run workflow.
+#   - start this workflow by hand: Actions > ci > Run workflow, or
+#   - push a branch named build/<tools>, e.g. build/none or build/default, or
+#   - push a tag named build-<tools>-<anything>, e.g. build-none-1
+#   (<tools> is none, headless or default).
 # The finished ISO is published as a pre-release on the Releases page.
 
 on:
   push:
-    branches: [main]
+    branches: [main, "build/*"]
     tags: ["build-*"]
   pull_request:
   workflow_dispatch:
@@ -44,7 +45,10 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   iso:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/build-')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/build-') ||
+      startsWith(github.ref, 'refs/heads/build/')
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 300
@@ -63,9 +67,9 @@ jobs:
           tools="${{ inputs.tools }}"
           if [ -z "$tools" ]; then
             case "${GITHUB_REF_NAME}" in
-              build-none-*|build-none) tools=none ;;
-              build-headless-*|build-headless) tools=headless ;;
-              build-default-*|build-default) tools=default ;;
+              build/none*|build-none*) tools=none ;;
+              build/headless*|build-headless*) tools=headless ;;
+              build/default*|build-default*) tools=default ;;
               *) tools=none ;;
             esac
           fi

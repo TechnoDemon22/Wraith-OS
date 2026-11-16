@@ -70,15 +70,16 @@ kept in a container volume, so rebuilds are much faster.
 
 ### Option C: on GitHub (nothing to install)
 
-Push this repository to a **private** GitHub repo, then push a tag named
-`build-<tools>-<anything>`, for example:
+Push this repository to GitHub, then start a build in one of three ways:
+open **Actions, ci, Run workflow** and pick the tool set; push a branch
+named `build/<tools>`; or push a tag named `build-<tools>-<anything>`:
 
 ```bash
-git tag build-none-1 && git push origin build-none-1      # quickest first ISO
-git tag build-default-1 && git push origin build-default-1  # with Kali's standard tools
+git push origin main:build/none       # quickest first ISO
+git push origin main:build/default    # with Kali's standard tools
 ```
 
-You can also open **Actions, ci, Run workflow**. GitHub builds the ISO
+GitHub builds the ISO
 (about an hour) and publishes it on the repo's **Releases** page as a
 pre-release. Files bigger than 2 GB are split, and the release notes show
 how to join them. Release files don't use your Actions storage quota.
