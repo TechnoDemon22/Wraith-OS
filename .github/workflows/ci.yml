@@ -120,6 +120,7 @@ jobs:
       - name: Publish the ISO as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
+          TOOLS: ${{ steps.tools.outputs.tools }}
         run: |
           if [ "${{ github.ref_type }}" = tag ]; then tag="${GITHUB_REF_NAME}"; else tag="iso-${{ github.run_number }}"; fi
           ./tools/publish-release.sh "$tag" images

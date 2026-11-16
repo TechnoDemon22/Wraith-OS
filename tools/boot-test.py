@@ -280,7 +280,9 @@ def live_session(iso, outdir, shots, brand):
         run("failed units", "systemctl --failed --no-legend --plain")
         run("sessions", "loginctl list-sessions --no-legend")
         procs = run("desktop processes", "pgrep -a -u \"$(id -u)\" 'labwc|waybar|swaybg|mako|foot|swayidle|Xwayland'")
-        run("memory", "free -m; echo; cat /proc/swaps; echo; zramctl")
+        run("memory", "free -m; echo; cat /proc/swaps; echo; zramctl; echo; "
+                      "grep -E '^(MemTotal|MemAvailable|AnonPages|Shmem|Slab|SUnreclaim|KernelStack|PageTables|"
+                      "VmallocUsed|Percpu|Mapped|Cached):' /proc/meminfo")
         run("largest processes (RSS KB)", "ps -eo rss,user,comm --sort=-rss | head -n 25")
         run("wraith-mem", "wraith-mem")
         run("wraith-tune", "wraith-tune --status")

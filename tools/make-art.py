@@ -153,7 +153,10 @@ def wallpaper(b: dict, width: int = 1920, height: int = 1080) -> Canvas:
             canvas.rect(x, y, 2, 2, surface)
     name = b["OS_NAME"].upper()
     scale = fit_scale(name, width // 2, 8)
-    x, y = 96, height - 96 - GLYPH_H * scale - 8 * 3
+    # swaybg fills the screen and crops the sides on 16:10 and 4:3 screens
+    # (VMs often start at 1024x768): keep the logo inside the 4:3 middle.
+    safe_left = max(0, (width - height * 4 // 3) // 2)
+    x, y = safe_left + 96, height - 96 - GLYPH_H * scale - 8 * 3
     canvas.rect(x, y - 4 * scale, 14 * scale, max(3, scale // 2), accent)
     canvas.text(x, y, name, scale, muted)
     sub = f"V{b['OS_VERSION']} {b['OS_CODENAME']}".upper()

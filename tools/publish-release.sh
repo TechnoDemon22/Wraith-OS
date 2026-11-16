@@ -44,16 +44,17 @@ for extra in "$iso.sha256" ./*.txt ./*.png; do
     [ -e "$extra" ] && files+=("${extra#./}")
 done
 
+tools=${TOOLS:-}
 notes=$(cat <<EOF
 Live ISO built by GitHub Actions from commit ${GITHUB_SHA:-unknown} (${human}).
+Tool set: ${tools:-see the build report} (\`--tools\`). The screenshot shows the desktop from the automatic boot test, when it passed.
 ${join_note}
 
 **Try it in VirtualBox**
-1. New VM: type Linux, version Debian (64-bit), 4096 MB RAM, 2 CPUs.
-2. Display: graphics controller VMSVGA, 128 MB video memory (3D acceleration not needed).
-3. Storage: attach \`${iso}\` to the optical drive and start the VM.
-
-The live session logs in automatically (user and password are in branding.env, \`wraith\` / \`wraith\` by default).
+1. Machine > New: name "Wraith OS", type Linux, version Debian (64-bit). Leave the ISO field empty (so VirtualBox doesn't try an unattended install), 4096 MB RAM, 2 CPUs, no virtual hard disk.
+2. Settings > Display: graphics controller VMSVGA, 128 MB video memory (3D acceleration not needed).
+3. Settings > Storage: click the empty optical drive and choose \`${iso}\`.
+4. Start the VM and press Enter at the boot menu. The desktop logs in by itself (user \`wraith\`, password \`wraith\`).
 Check the download: \`sha256sum -c ${iso}.sha256\` (Linux/WSL) or \`Get-FileHash ${iso}\` (PowerShell).
 EOF
 )
@@ -62,6 +63,6 @@ if gh release view "$tag" >/dev/null 2>&1; then
     gh release upload "$tag" "${files[@]}" --clobber
 else
     gh release create "$tag" "${files[@]}" --prerelease \
-        --target "${GITHUB_SHA:-HEAD}" --title "Live ISO ${tag}" --notes "$notes"
+        --target "${GITHUB_SHA:-HEAD}" --title "Live ISO ${tag}${tools:+, tools: $tools}" --notes "$notes"
 fi
 echo "publish: released ${files[*]} as $tag"
