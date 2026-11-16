@@ -33,7 +33,15 @@ SUPPORT_URL="{{OS_SUPPORT_URL}}"
 BUG_REPORT_URL="{{OS_BUG_URL}}"
 ANSI_COLOR="1;31"
 OSRELEASE
-[ -e /etc/os-release ] || ln -s ../usr/lib/os-release /etc/os-release
+# /etc/os-release is normally a symlink to /usr/lib/os-release, but in the
+# first test builds it was a separate file still saying Kali. Make it the
+# symlink, behind a diversion if a package owns the file.
+if [ "$(readlink /etc/os-release 2>/dev/null)" != ../usr/lib/os-release ]; then
+    if [ -e /etc/os-release ] && [ ! -L /etc/os-release ] && dpkg -S /etc/os-release >/dev/null 2>&1; then
+        divert /etc/os-release
+    fi
+    ln -sfn ../usr/lib/os-release /etc/os-release
+fi
 
 divert /etc/issue
 printf '%s %s \\n \\l\n\n' "{{OS_NAME}}" "{{OS_VERSION}}" >/etc/issue

@@ -22,13 +22,13 @@ terminal-border: "0"
 + boot_menu {
   left = 14%
   width = 73%
-  top = 39%
-  height = 42%
+  top = 38%
+  height = 47%
   item_color = "{{COLOR_TEXT}}"
   selected_item_color = "#ffffff"
-  item_height = 36
+  item_height = 32
   item_padding = 0
-  item_spacing = 4
+  item_spacing = 2
   icon_width = 0
   icon_height = 0
   selected_item_pixmap_style = "select_*.png"

@@ -2,6 +2,17 @@
 # {{OS_NAME}}: start the desktop session. greetd runs this after login
 # (and for the live autologin); tuigreet lists it as "{{OS_NAME}}".
 
+# Language: greetd's login doesn't load /etc/default/locale (live-config
+# and the installer write it), and without it apps fall back to the plain
+# C locale.
+if [ -z "${LANG:-}" ] && [ -r /etc/default/locale ]; then
+    set -a
+    # shellcheck source=/dev/null
+    . /etc/default/locale
+    set +a
+fi
+export LANG="${LANG:-C.UTF-8}"
+
 # Keyboard layout from the system settings (installer or live boot options
 # such as keyboard-layouts=fr). labwc reads the XKB_DEFAULT_* variables.
 if [ -r /etc/default/keyboard ]; then
@@ -14,9 +25,13 @@ if [ -r /etc/default/keyboard ]; then
 fi
 
 # Virtual machines (VirtualBox, VMware, QEMU, Hyper-V) usually have no GPU
-# acceleration: let the compositor render in software instead of refusing
-# to start, and draw the mouse pointer itself so it doesn't vanish.
+# acceleration. There, software OpenGL (llvmpipe) costs about 100 MB more
+# RAM than plain CPU drawing (pixman), is slower, and left parts of the
+# screen unpainted in testing. So VMs use pixman; to try OpenGL in a VM with
+# 3D acceleration, put WLR_RENDERER=gles2 in ~/.config/labwc/environment.
+# The compositor also draws the mouse pointer itself, so it doesn't vanish.
 if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --vm --quiet; then
+    export WLR_RENDERER="${WLR_RENDERER:-pixman}"
     export WLR_RENDERER_ALLOW_SOFTWARE=1
     export WLR_NO_HARDWARE_CURSORS=1
 fi

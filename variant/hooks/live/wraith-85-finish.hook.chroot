@@ -1,10 +1,20 @@
 #!/bin/sh
-# {{OS_NAME}} build hook: rebuild the initramfs and the file-name index
-# once the other hooks have changed the system.
+# {{OS_NAME}} build hook: final touches once the other hooks have changed
+# the system: initramfs, library cache, "updated" stamps, locate index.
 set -eu
 
 # Picks up the cryptsetup setting from wraith-00-live-base
 update-initramfs -u
+
+# The library cache is current now. Without the stamp files below,
+# systemd thinks /usr changed since the last boot and rebuilds the cache
+# (ldconfig.service) on every live boot, which took 8 of 15 seconds of the
+# boot in testing. Same for the hardware database and journal catalog.
+ldconfig
+for dir in /etc /var; do
+    printf '# Written at build time by {{OS_NAME}}, see systemd-update-done.service(8)\nTIMESTAMP_NSEC=%s\n' \
+        "$(stat -c %Y /usr)000000000" >"$dir/.updated"
+done
 
 # "locate" works right away in the live session
 if command -v updatedb >/dev/null 2>&1; then

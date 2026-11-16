@@ -275,7 +275,8 @@ def live_session(iso, outdir, shots, brand):
 
         run("boot finished", "timeout 180 systemctl is-system-running --wait")
         serial.wait(30)  # let the desktop settle before measuring
-        run("system", "uname -r; grep PRETTY_NAME /etc/os-release; systemd-detect-virt")
+        run("system", "uname -r; grep PRETTY_NAME /etc/os-release; ls -l /etc/os-release /usr/lib/os-release; "
+                      "dpkg -S /etc/os-release /usr/lib/os-release; systemd-detect-virt; locale | head -n 3")
         run("failed units", "systemctl --failed --no-legend --plain")
         run("sessions", "loginctl list-sessions --no-legend")
         procs = run("desktop processes", "pgrep -a -u \"$(id -u)\" 'labwc|waybar|swaybg|mako|foot|swayidle|Xwayland'")
@@ -284,6 +285,7 @@ def live_session(iso, outdir, shots, brand):
         run("wraith-mem", "wraith-mem")
         run("wraith-tune", "wraith-tune --status")
         run("boot time", "systemd-analyze; systemd-analyze blame | head -n 15")
+        run("renderer", "tr '\\0' '\\n' </proc/$(pgrep -x -u \"$(id -u)\" labwc)/environ | grep -E '^(WLR_|LANG)'")
         run("labwc log", "journalctl -b -t labwc --no-pager | tail -n 60")
         run("greetd log", "journalctl -b -u greetd --no-pager | tail -n 30")
         run("warnings and errors", "journalctl -b -p warning --no-pager -o short-monotonic | tail -n 120")

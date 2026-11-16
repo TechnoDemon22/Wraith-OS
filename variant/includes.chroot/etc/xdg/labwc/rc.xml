@@ -27,7 +27,6 @@
   </placement>
 
   <theme>
-    <name></name>
     <cornerRadius>6</cornerRadius>
     <dropShadows>no</dropShadows>
     <font place="ActiveWindow"><name>DejaVu Sans</name><size>10</size><weight>bold</weight></font>
@@ -42,7 +41,7 @@
   </focus>
 
   <snapping>
-    <range>10</range>
+    <range inner="10" outer="10" />
     <topMaximize>yes</topMaximize>
   </snapping>
 
