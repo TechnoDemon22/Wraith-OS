@@ -10,10 +10,12 @@ DEBRAND_STRICT=0
 [ -r /etc/wraith/build.conf ] && . /etc/wraith/build.conf
 
 # Replace a file owned by a Kali package without dpkg putting it back on
-# the next upgrade: dpkg-divert moves the packaged version aside.
+# the next upgrade: dpkg-divert sends future packaged versions to
+# FILE.kali. --no-rename keeps the file in place until we overwrite it
+# (these files belong to an Essential package and must never be missing).
 divert() {
     if ! dpkg-divert --list "$1" | grep -q .; then
-        dpkg-divert --local --rename --add --divert "$1.kali" "$1"
+        dpkg-divert --local --no-rename --add --divert "$1.kali" "$1"
     fi
 }
 

@@ -23,7 +23,8 @@ mkdir -p "$(dirname "$REPORT")"
     echo
     [ -r /usr/local/share/wraith/performance.txt ] && cat /usr/local/share/wraith/performance.txt
     echo
-    echo "Branding audit: $(grep -c '^brand ' /usr/local/share/wraith/branding-audit.txt 2>/dev/null || echo 0) brand image(s) left,"
+    brand_left=$(grep -c '^brand ' /usr/local/share/wraith/branding-audit.txt 2>/dev/null) || true
+    echo "Branding audit: ${brand_left:-0} brand image(s) left,"
     echo "  see /usr/local/share/wraith/branding-audit.txt"
 } >"$REPORT"
 echo "report: written to $REPORT"

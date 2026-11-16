@@ -90,6 +90,20 @@ jobs:
             echo "Public repository: building with --debrand-strict"
           fi
           CONTAINER=docker ./build-in-container.sh --tools "${{ steps.tools.outputs.tools }}" $extra --verbose
+      - name: Boot test in QEMU (boot menus, desktop, memory use)
+        # Diagnostics only: a failed boot test doesn't block the release
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso
+          [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm
+          iso=$(ls images/*.iso)
+          if python3 tools/boot-test.py "$iso" boot-test; then
+            cp boot-test/4-live-desktop.png "${iso%.iso}.screenshot.png"
+          else
+            exit 1
+          fi
       - name: Upload build reports and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -99,6 +113,8 @@ jobs:
             images/*.txt
             images/*.log
             images/*.sha256
+            boot-test/*.png
+            boot-test/*.log
           if-no-files-found: warn
           retention-days: 7
       - name: Publish the ISO as a pre-release

@@ -40,7 +40,7 @@ EOF
 else
     files+=("$iso")
 fi
-for extra in "$iso.sha256" ./*.txt; do
+for extra in "$iso.sha256" ./*.txt ./*.png; do
     [ -e "$extra" ] && files+=("${extra#./}")
 done
 
