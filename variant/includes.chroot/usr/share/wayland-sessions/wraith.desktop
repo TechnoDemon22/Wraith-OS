@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name={{OS_NAME}}
+Comment=Light Wayland desktop (labwc)
+Exec=wraith-session
+Type=Application
+DesktopNames=labwc;wlroots

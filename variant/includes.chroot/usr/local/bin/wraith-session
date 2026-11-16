@@ -1,0 +1,32 @@
+#!/bin/sh
+# {{OS_NAME}}: start the desktop session. greetd runs this after login
+# (and for the live autologin); tuigreet lists it as "{{OS_NAME}}".
+
+# Keyboard layout from the system settings (installer or live boot options
+# such as keyboard-layouts=fr). labwc reads the XKB_DEFAULT_* variables.
+if [ -r /etc/default/keyboard ]; then
+    # shellcheck source=/dev/null
+    . /etc/default/keyboard
+    export XKB_DEFAULT_LAYOUT="${XKB_DEFAULT_LAYOUT:-${XKBLAYOUT:-us}}"
+    [ -n "${XKBVARIANT:-}" ] && export XKB_DEFAULT_VARIANT="${XKB_DEFAULT_VARIANT:-$XKBVARIANT}"
+    [ -n "${XKBOPTIONS:-}" ] && export XKB_DEFAULT_OPTIONS="${XKB_DEFAULT_OPTIONS:-$XKBOPTIONS}"
+    [ -n "${XKBMODEL:-}" ] && export XKB_DEFAULT_MODEL="${XKB_DEFAULT_MODEL:-$XKBMODEL}"
+fi
+
+# Virtual machines (VirtualBox, VMware, QEMU, Hyper-V) usually have no GPU
+# acceleration: let the compositor render in software instead of refusing
+# to start, and draw the mouse pointer itself so it doesn't vanish.
+if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --vm --quiet; then
+    export WLR_RENDERER_ALLOW_SOFTWARE=1
+    export WLR_NO_HARDWARE_CURSORS=1
+fi
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=labwc:wlroots
+export XDG_SESSION_DESKTOP=labwc
+
+# labwc's own messages go to the journal: journalctl -t labwc
+if command -v systemd-cat >/dev/null 2>&1; then
+    exec systemd-cat --identifier=labwc labwc
+fi
+exec labwc

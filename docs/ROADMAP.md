@@ -1,0 +1,48 @@
+# Roadmap
+
+## v0.1: first build kit (this version)
+
+- [x] Build on Kali's official live-build scripts, as a variant
+- [x] Container build for WSL2 / any Linux / CI
+- [x] Branding from one file; rebranded boot menus, splash, wallpaper, os-release
+- [x] labwc desktop: panel, launcher, terminal server, notifications, lock, screenshots
+- [x] greetd + tuigreet login; live autologin
+- [x] zram, earlyoom, sysctl/tmpfiles/udev tuning, adaptive profile
+- [x] Per-app cgroups (`wraith-run`), `wraith-mem`, `wraith-hibernate`, `wraith-services`
+- [x] Kali tool categories in the desktop menu
+- [x] Kali trademark audit and strict debranding
+- [ ] **First boot on real hardware and in VMs; fix what breaks**
+- [ ] Measure idle RAM and boot time against Kali Xfce; publish the numbers
+
+## v0.2: measure and harden
+
+- RAM budget in CI: boot the ISO in QEMU, read idle memory, fail the build
+  if it grows past the budget
+- Dark Qt theme (Wireshark and other Qt tools)
+- Panel indicator for hibernated apps; one-click wake
+- Optional cache warming for the apps you use most (Balanced and Performance only)
+- Own installer (Calamares, or a rebranded text installer), then Btrfs
+  snapshots before every upgrade, with rollback
+
+## v0.3: workflow
+
+- Engagement workspaces: one command creates a project folder with a scope
+  file, notes, screenshots and terminal logs
+- Scope firewall: outgoing traffic only to targets listed in the scope file
+- Report drafts from a workspace
+- Tool store: browse Kali's tool categories and install or remove them
+  without rebuilding
+
+## v0.4: AI agents
+
+- MCP server exposing OS actions (workspaces, scope checks, log
+  summaries, report drafts), with confirmation before anything runs, a
+  sandbox and an audit log
+- Agent launcher for the official CLIs (Claude Code, Codex CLI, Gemini CLI),
+  each signed in by the user in its own client; API keys and local models
+  (Ollama) as alternatives
+
+## Later
+
+- Optional Windows app support (Wine, opt-in)
+- WSL2 image, Docker image, ARM / Raspberry Pi build

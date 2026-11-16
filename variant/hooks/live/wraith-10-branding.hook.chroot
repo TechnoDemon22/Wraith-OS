@@ -1,0 +1,82 @@
+#!/bin/sh
+# {{OS_NAME}} build hook: system identity, plus an audit of Kali branding.
+#
+# Runs inside the image while it is being built (after Kali's own hooks,
+# since hooks run in name order and "wraith-" sorts after "kali-").
+set -eu
+
+DEBRAND_STRICT=0
+# shellcheck source=/dev/null
+[ -r /etc/wraith/build.conf ] && . /etc/wraith/build.conf
+
+# Replace a file owned by a Kali package without dpkg putting it back on
+# the next upgrade: dpkg-divert moves the packaged version aside.
+divert() {
+    if ! dpkg-divert --list "$1" | grep -q .; then
+        dpkg-divert --local --rename --add --divert "$1.kali" "$1"
+    fi
+}
+
+divert /usr/lib/os-release
+cat >/usr/lib/os-release <<'OSRELEASE'
+PRETTY_NAME="{{OS_NAME}} {{OS_VERSION}} ({{OS_CODENAME}})"
+NAME="{{OS_NAME}}"
+VERSION="{{OS_VERSION}} ({{OS_CODENAME}})"
+VERSION_ID="{{OS_VERSION}}"
+VERSION_CODENAME=kali-rolling
+ID={{OS_ID}}
+ID_LIKE="kali debian"
+HOME_URL="{{OS_HOME_URL}}"
+SUPPORT_URL="{{OS_SUPPORT_URL}}"
+BUG_REPORT_URL="{{OS_BUG_URL}}"
+ANSI_COLOR="1;31"
+OSRELEASE
+[ -e /etc/os-release ] || ln -s ../usr/lib/os-release /etc/os-release
+
+divert /etc/issue
+printf '%s %s \\n \\l\n\n' "{{OS_NAME}}" "{{OS_VERSION}}" >/etc/issue
+divert /etc/issue.net
+printf '%s %s\n' "{{OS_NAME}}" "{{OS_VERSION}}" >/etc/issue.net
+
+# --- Kali trademark audit -------------------------------------------------
+# Kali's EULA requires replacing every image that contains the Kali Linux
+# trademark before you distribute a modified image. This lists candidates;
+# with --debrand-strict, the theme/logo ones are deleted and kept out of
+# future upgrades with dpkg path-exclude rules.
+AUDIT=/usr/local/share/wraith/branding-audit.txt
+EXCLUDES=/etc/dpkg/dpkg.cfg.d/90-wraith-debrand
+mkdir -p "$(dirname "$AUDIT")"
+removed=0
+{
+    echo "# Images whose path mentions Kali, found at build time."
+    echo "# 'brand' = wallpaper/logo/theme artwork (replace or remove before distributing)"
+    echo "# 'review' = other images, e.g. tool icons from kali-menu (check them)"
+    echo "# strict debranding: $DEBRAND_STRICT"
+} >"$AUDIT"
+
+find /usr/share /boot -xdev -type f -ipath '*kali*' \( \
+    -iname '*.png' -o -iname '*.svg' -o -iname '*.svgz' -o -iname '*.jpg' \
+    -o -iname '*.jpeg' -o -iname '*.xpm' -o -iname '*.ico' -o -iname '*.webp' \
+    -o -iname '*.edj' \) 2>/dev/null | sort >/tmp/wraith-kali-images
+
+while IFS= read -r file; do
+    kind=review
+    case "$file" in
+        /usr/share/backgrounds/*|/usr/share/wallpapers/*|/usr/share/desktop-base/*|\
+        /usr/share/images/desktop-base/*|/usr/share/plymouth/themes/*|\
+        /boot/grub/themes/*|/usr/share/grub/themes/*|/usr/share/lightdm/*|\
+        /usr/share/xfce4/backdrops/*|/usr/share/enlightenment/*|/usr/share/themes/*|\
+        *kali-logo*|*kali-dragon*|*kali-menu.*|*kali-panel-menu*|*kali-linux*)
+            kind=brand ;;
+    esac
+    if [ "$kind" = brand ] && [ "$DEBRAND_STRICT" = 1 ]; then
+        rm -f "$file"
+        echo "path-exclude=$file" >>"$EXCLUDES"
+        removed=$((removed + 1))
+        echo "removed $file" >>"$AUDIT"
+    else
+        echo "$kind $file" >>"$AUDIT"
+    fi
+done </tmp/wraith-kali-images
+rm -f /tmp/wraith-kali-images
+echo "branding: $(grep -c '^brand ' "$AUDIT" || true) brand image(s) left, $removed removed (see $AUDIT)"

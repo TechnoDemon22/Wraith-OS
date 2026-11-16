@@ -1,0 +1,50 @@
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"
+ "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<!--
+  {{OS_NAME}} application menu (freedesktop.org menu specification).
+  Read by wraith-menu for the desktop's "Applications" submenu. Kali's tool
+  categories are merged in from applications-merged/ (kali-menu package).
+-->
+<Menu>
+  <Name>Applications</Name>
+  <DefaultAppDirs/>
+  <DefaultDirectoryDirs/>
+  <!-- kali-menu installs its categories into applications-merged/. Named
+       explicitly: menu parsers disagree on what DefaultMergeDirs means
+       for a menu file with a prefix. -->
+  <MergeDir>applications-merged</MergeDir>
+
+  <Menu>
+    <Name>Accessories</Name>
+    <Include><And><Category>Utility</Category><Not><Category>System</Category></Not></And></Include>
+  </Menu>
+  <Menu>
+    <Name>Development</Name>
+    <Include><Category>Development</Category></Include>
+  </Menu>
+  <Menu>
+    <Name>Graphics</Name>
+    <Include><Category>Graphics</Category></Include>
+  </Menu>
+  <Menu>
+    <Name>Internet</Name>
+    <Include><Category>Network</Category></Include>
+  </Menu>
+  <Menu>
+    <Name>Multimedia</Name>
+    <Include><Category>AudioVideo</Category></Include>
+  </Menu>
+  <Menu>
+    <Name>Office</Name>
+    <Include><Category>Office</Category></Include>
+  </Menu>
+  <Menu>
+    <Name>System</Name>
+    <Include><Or><Category>System</Category><Category>Settings</Category></Or></Include>
+  </Menu>
+  <Menu>
+    <Name>Other</Name>
+    <OnlyUnallocated/>
+    <Include><All/></Include>
+  </Menu>
+</Menu>

@@ -1,0 +1,30 @@
+# {{OS_NAME}} session autostart. labwc runs this with sh once per login.
+# To change it for one user, copy it to ~/.config/labwc/autostart.
+
+# Give systemd user services and D-Bus-activated programs (portals,
+# notifications, apps started by wraith-run) this session's environment.
+dbus-update-activation-environment --systemd --all >/dev/null 2>&1
+
+swaybg --color '{{COLOR_BG}}' --image /usr/local/share/wraith/wallpaper.png --mode fill >/dev/null 2>&1 &
+waybar >/dev/null 2>&1 &
+# mako only reads per-user config paths, so point it at the system default
+mako_conf="${XDG_CONFIG_HOME:-$HOME/.config}/mako/config"
+[ -f "$mako_conf" ] || mako_conf=/etc/xdg/mako/config
+mako --config "$mako_conf" >/dev/null 2>&1 &
+
+# One terminal server for every terminal window (see wraith-terminal)
+foot --server >/dev/null 2>&1 &
+
+# Password prompts for admin actions (GTK 3, so it runs natively on
+# Wayland without starting Xwayland), and out-of-memory notifications
+for agent in /usr/libexec/polkit-mate-authentication-agent-1 \
+    /usr/lib/mate-polkit/polkit-mate-authentication-agent-1; do
+    if [ -x "$agent" ]; then
+        "$agent" >/dev/null 2>&1 &
+        break
+    fi
+done
+systembus-notify >/dev/null 2>&1 &
+
+# Lock after 10 idle minutes and before suspend
+swayidle -w timeout 600 wraith-lock before-sleep wraith-lock >/dev/null 2>&1 &

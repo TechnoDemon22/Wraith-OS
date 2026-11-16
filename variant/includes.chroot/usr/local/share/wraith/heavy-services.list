@@ -1,0 +1,65 @@
+# Services that are installed but kept stopped by default.
+#
+# The build disables every unit listed here that the image contains, so
+# nothing heavy (or network-facing) runs until you start it. `wraith-services`
+# reads the same list to show, start and stop them.
+#
+# Format: unit<TAB>description. Lines starting with # are ignored.
+
+ssh.service	SSH server (accepts remote logins)
+postgresql.service	PostgreSQL database
+mariadb.service	MariaDB / MySQL database
+redis-server.service	Redis key-value store
+apache2.service	Apache web server
+nginx.service	nginx web server
+lighttpd.service	lighttpd web server
+smbd.service	Samba file sharing
+nmbd.service	Samba NetBIOS name service
+nfs-server.service	NFS file server
+rpcbind.service	RPC port mapper (NFS)
+rpcbind.socket	RPC port mapper socket (NFS)
+vsftpd.service	FTP server
+tftpd-hpa.service	TFTP server
+atftpd.service	TFTP server (atftpd)
+snmpd.service	SNMP agent
+dnsmasq.service	DNS/DHCP server
+isc-dhcp-server.service	DHCP server
+hostapd.service	Wi-Fi access point
+xrdp.service	Remote desktop server
+xrdp-sesman.service	Remote desktop session manager
+openvpn.service	OpenVPN (all configured tunnels)
+strongswan-starter.service	strongSwan IPsec
+stunnel4.service	stunnel TLS wrapper
+tor.service	Tor client
+privoxy.service	Privoxy web proxy
+squid.service	Squid web proxy
+docker.service	Docker engine
+docker.socket	Docker engine socket
+containerd.service	containerd
+libvirtd.service	libvirt virtual machines
+libvirtd.socket	libvirt socket
+suricata.service	Suricata IDS
+clamav-daemon.service	ClamAV scanner daemon (holds signatures in RAM, about 1 GB)
+clamav-freshclam.service	ClamAV signature updates
+fail2ban.service	Fail2ban
+neo4j.service	Neo4j graph database
+elasticsearch.service	Elasticsearch
+kibana.service	Kibana
+logstash.service	Logstash
+gvmd.service	Greenbone vulnerability manager
+ospd-openvas.service	OpenVAS scanner daemon
+notus-scanner.service	Greenbone Notus scanner
+greenbone-security-assistant.service	Greenbone web interface
+cups.service	Printing
+cups.socket	Printing (on-demand socket)
+cups.path	Printing (on-demand path)
+cups-browsed.service	Printer discovery on the network
+avahi-daemon.service	mDNS: announces this machine on the local network
+avahi-daemon.socket	mDNS socket
+bluetooth.service	Bluetooth (start it when you need it)
+ModemManager.service	Mobile broadband modems (start it when you need it)
+haveged.service	Entropy daemon (not needed on modern kernels)
+rsyslog.service	Text log files in /var/log (the systemd journal keeps logging)
+smartmontools.service	Disk health monitoring
+exim4.service	Mail server
+postfix.service	Mail server

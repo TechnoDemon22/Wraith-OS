@@ -1,0 +1,14 @@
+# {{OS_NAME}}: environment for the labwc session (labwc-config(5)).
+XCURSOR_THEME=Adwaita
+XCURSOR_SIZE=24
+# Prefer native Wayland, fall back to X11 (via Xwayland) where needed
+MOZ_ENABLE_WAYLAND=1
+QT_QPA_PLATFORM=wayland;xcb
+GDK_BACKEND=wayland,x11
+ELECTRON_OZONE_PLATFORM_HINT=auto
+# Dark GTK 3 apps (GTK 4 / libadwaita use the color-scheme setting)
+GTK_THEME=Adwaita:dark
+# Menus: use /etc/xdg/menus/wraith-applications.menu (with Kali's categories)
+XDG_MENU_PREFIX=wraith-
+# Java GUI tools render correctly under a non-reparenting compositor
+_JAVA_AWT_WM_NONREPARENTING=1

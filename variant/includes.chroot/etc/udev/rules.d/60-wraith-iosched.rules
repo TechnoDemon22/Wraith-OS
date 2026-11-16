@@ -1,0 +1,8 @@
+# {{OS_NAME}} I/O schedulers (udev(7)).
+# NVMe: none (the drive does its own scheduling).
+# SATA SSDs and SD/eMMC: mq-deadline.
+# Spinning disks and USB sticks (which report rotational=1): bfq, which
+# keeps the desktop responsive while a big copy runs.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd[a-z]*|mmcblk[0-9]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"

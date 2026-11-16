@@ -1,0 +1,74 @@
+/* {{OS_NAME}} panel */
+* {
+  font-family: "DejaVu Sans", sans-serif;
+  font-size: 12px;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+
+window#waybar {
+  background: {{COLOR_BG}};
+  color: {{COLOR_TEXT}};
+  border-bottom: 1px solid {{COLOR_SURFACE}};
+}
+
+#custom-menu {
+  background: {{COLOR_ACCENT}};
+  color: #ffffff;
+  font-weight: bold;
+  padding: 0 8px;
+}
+
+#taskbar button {
+  color: {{COLOR_MUTED}};
+  padding: 0 8px;
+  background: transparent;
+}
+
+#taskbar button.active {
+  color: {{COLOR_TEXT}};
+  box-shadow: inset 0 -2px {{COLOR_ACCENT}};
+}
+
+#clock,
+#custom-apps,
+#memory,
+#cpu,
+#network,
+#battery,
+#tray,
+#custom-power {
+  padding: 0 8px;
+}
+
+#custom-apps {
+  color: {{COLOR_MUTED}};
+}
+
+#memory.warning,
+#custom-apps.warning,
+#battery.warning {
+  color: #f2cc60;
+}
+
+#memory.critical,
+#custom-apps.critical,
+#battery.critical,
+#network.disconnected {
+  color: {{COLOR_ACCENT}};
+}
+
+#custom-power {
+  color: {{COLOR_MUTED}};
+}
+
+tooltip {
+  background: {{COLOR_SURFACE}};
+  border: 1px solid {{COLOR_ACCENT}};
+}
+
+tooltip label {
+  color: {{COLOR_TEXT}};
+  font-family: "JetBrains Mono", monospace;
+}

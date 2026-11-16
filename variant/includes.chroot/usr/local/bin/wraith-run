@@ -1,0 +1,181 @@
+#!/usr/bin/python3
+"""wraith-run: start a program in its own cgroup (a systemd user unit).
+
+Apps started this way show up on their own in wraith-mem, can be paused and
+compressed with wraith-hibernate, and can be stopped one at a time. The
+launcher and menu use it for every app; in a terminal, use it (or its short
+alias `wr`) for heavy jobs: input and output stay in your terminal.
+
+usage: wraith-run [--bg] [--wait] [--name NAME] [--desktop ID] [--] COMMAND [ARGS...]
+
+  --bg          lower CPU priority (background.slice), for long-running jobs
+  --wait        wait for the command and pass its output through (automatic
+                when run from a terminal)
+  --name NAME   label shown in wraith-mem (default: the program's name)
+  --desktop ID  launch a .desktop entry: an ID like firefox-esr.desktop or a path
+"""
+
+import os
+import random
+import re
+import shutil
+import sys
+
+sys.path.insert(0, "/usr/local/lib/wraith")
+from wraith_common import (  # noqa: E402
+    ExecParseError,
+    desktop_launch_spec,
+    find_desktop_file,
+    program_name,
+    systemd_escape,
+)
+
+# Variables that describe the caller's own process or service, not the
+# app's environment.
+SKIP_ENV = {
+    "_", "SHLVL", "OLDPWD", "PWD", "NOTIFY_SOCKET", "INVOCATION_ID", "JOURNAL_STREAM",
+    "MANAGERPID", "SYSTEMD_EXEC_PID", "LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES",
+    "WATCHDOG_PID", "WATCHDOG_USEC", "MAINPID",
+}
+ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def usage(stream=sys.stdout) -> None:
+    stream.write(__doc__.split("\n\n", 2)[2])
+
+
+def parse_args(argv: list) -> tuple:
+    """Returns (slice, name, desktop, wait, command)."""
+    slice_name, name, desktop, wait = "app.slice", "", "", False
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--bg":
+            slice_name = "background.slice"
+        elif arg == "--wait":
+            wait = True
+        elif arg in ("--name", "--desktop"):
+            if index + 1 >= len(argv):
+                raise SystemExit(f"wraith-run: {arg} needs a value")
+            if arg == "--name":
+                name = argv[index + 1]
+            else:
+                desktop = argv[index + 1]
+            index += 1
+        elif arg in ("-h", "--help"):
+            usage()
+            raise SystemExit(0)
+        elif arg == "--":
+            index += 1
+            break
+        elif arg.startswith("-"):
+            raise SystemExit(f"wraith-run: unknown option {arg} (use -- before the command)")
+        else:
+            break
+        index += 1
+    return slice_name, name, desktop, wait, argv[index:]
+
+
+def have_user_manager() -> bool:
+    """True when a systemd user instance is reachable (normal desktop login)."""
+    if not shutil.which("systemd-run"):
+        return False
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+    return bool(bus) or os.path.exists(os.path.join(runtime, "bus"))
+
+
+def inside_user_manager(cgroup_file: str = "/proc/self/cgroup") -> bool:
+    """True when this process already lives under user@UID.service.
+
+    Only then can systemd move it into a new scope. Processes of the login
+    session (session-N.scope, where the compositor and its children run)
+    can't be moved there, so for them the app is started as a transient
+    service by the user manager instead.
+    """
+    try:
+        with open(cgroup_file) as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return False
+    return any("/user@" in line.split(":", 2)[-1] for line in lines)
+
+
+def pick_mode(wait: bool, cgroup_file: str = "/proc/self/cgroup") -> str:
+    if inside_user_manager(cgroup_file):
+        return "scope"
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        return "pty"
+    return "pipe" if wait else "detached"
+
+
+def forwarded_env(env: dict) -> list:
+    return [
+        f"--setenv={key}" for key in sorted(env)
+        if key not in SKIP_ENV and ENV_NAME.match(key) and "\n" not in env[key]
+    ]
+
+
+def build_command(slice_name: str, name: str, argv: list, rand: int, mode: str, env: dict) -> list:
+    unit = f"app-wraith-{systemd_escape(name)}-{rand}"
+    description = f"--description={name} (wraith-run)"
+    if mode == "scope":
+        return ["systemd-run", "--user", "--scope", "--quiet", "--collect",
+                f"--slice={slice_name}", f"--unit={unit}.scope", description, "--", *argv]
+    command = [
+        "systemd-run", "--user", "--quiet", "--collect",
+        f"--slice={slice_name}", f"--unit={unit}.service", description,
+        # Type=exec: report a missing program right away.
+        # ExitType=cgroup: keep the app's unit alive while any of its
+        # processes run, even if a launcher script exits first.
+        "--property=Type=exec", "--property=ExitType=cgroup",
+        "--same-dir",
+    ]
+    if mode == "pty":
+        command += ["--pty", "--wait"]
+    elif mode == "pipe":
+        command += ["--pipe", "--wait"]
+    command += forwarded_env(env)
+    return command + ["--", *argv]
+
+
+def main(argv: list) -> int:
+    slice_name, name, desktop, wait, command = parse_args(argv)
+    workdir = None
+    if desktop:
+        path = find_desktop_file(desktop)
+        if path is None:
+            print(f"wraith-run: desktop entry not found: {desktop}", file=sys.stderr)
+            return 1
+        try:
+            spec = desktop_launch_spec(path)
+        except ExecParseError as err:
+            print(f"wraith-run: {err}", file=sys.stderr)
+            return 1
+        command = spec.argv + command
+        name = name or spec.name
+        workdir = spec.workdir
+    if not command:
+        usage(sys.stderr)
+        return 2
+    name = name or program_name(command)
+    if workdir:
+        try:
+            os.chdir(os.path.expanduser(workdir))
+        except OSError:
+            pass
+
+    if have_user_manager():
+        rand = random.randint(10_000, 99_999_999)
+        command = build_command(slice_name, name, command, rand, pick_mode(wait), dict(os.environ))
+    # else: no systemd user session (a TTY or a container), so just run it
+    try:
+        os.execvp(command[0], command)
+    except OSError as err:
+        print(f"wraith-run: {command[0]}: {err.strerror}", file=sys.stderr)
+        return 127
+    return 127  # not reached
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

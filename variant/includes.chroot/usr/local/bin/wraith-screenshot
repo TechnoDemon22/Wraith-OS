@@ -1,0 +1,21 @@
+#!/bin/sh
+# Screenshot to ~/Pictures/Screenshots and the clipboard.
+# usage: wraith-screenshot [full|region]   (Print / Shift+Print)
+set -u
+pictures="$(xdg-user-dir PICTURES 2>/dev/null || true)"
+[ -n "$pictures" ] && [ "$pictures" != "$HOME" ] || pictures="$HOME/Pictures"
+dir="$pictures/Screenshots"
+mkdir -p "$dir"
+file="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
+
+case "${1:-full}" in
+    region)
+        geometry=$(slurp) || exit 0
+        grim -g "$geometry" "$file" || exit 1
+        ;;
+    *)
+        grim "$file" || exit 1
+        ;;
+esac
+wl-copy --type image/png <"$file" 2>/dev/null || true
+notify-send -a Screenshot "Screenshot saved" "$file" 2>/dev/null || true

@@ -1,0 +1,20 @@
+# {{OS_NAME}} window colours (labwc-theme(5))
+border.width: 1
+padding.height: 4
+window.active.border.color: {{COLOR_ACCENT}}
+window.inactive.border.color: {{COLOR_SURFACE}}
+window.active.title.bg.color: {{COLOR_SURFACE}}
+window.inactive.title.bg.color: {{COLOR_BG}}
+window.active.label.text.color: {{COLOR_TEXT}}
+window.inactive.label.text.color: {{COLOR_MUTED}}
+window.label.text.justify: center
+window.active.button.unpressed.image.color: {{COLOR_TEXT}}
+window.inactive.button.unpressed.image.color: {{COLOR_MUTED}}
+menu.items.bg.color: {{COLOR_SURFACE}}
+menu.items.text.color: {{COLOR_TEXT}}
+menu.items.active.bg.color: {{COLOR_ACCENT}}
+menu.items.active.text.color: #ffffff
+menu.separator.color: {{COLOR_BG}}
+osd.bg.color: {{COLOR_SURFACE}}
+osd.border.color: {{COLOR_ACCENT}}
+osd.label.text.color: {{COLOR_TEXT}}

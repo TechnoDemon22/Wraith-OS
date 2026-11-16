@@ -1,0 +1,37 @@
+#!/bin/sh
+# {{OS_NAME}} live-config hook: log the live user straight into the desktop.
+#
+# live-config only runs these hooks when booted as a live system, so an
+# installed system keeps the normal greetd login screen.
+
+set -u
+
+CONF=/etc/greetd/config.toml
+[ -w "$CONF" ] || exit 0
+# Already added on an earlier boot (persistence enabled)
+grep -q '^\[initial_session\]' "$CONF" && exit 0
+
+default_user="{{LIVE_USER}}"
+LIVE_USERNAME=""
+for f in /etc/live/config.conf /etc/live/config.conf.d/*.conf; do
+    # shellcheck source=/dev/null
+    [ -r "$f" ] && . "$f"
+done
+read -r cmdline </proc/cmdline || cmdline=""
+set -f
+for arg in $cmdline; do
+    case "$arg" in
+        username=*|live-config.username=*) LIVE_USERNAME="${arg#*=}" ;;
+    esac
+done
+set +f
+user="${LIVE_USERNAME:-$default_user}"
+id "$user" >/dev/null 2>&1 || exit 0
+
+cat >>"$CONF" <<CONFIG
+
+# Added by live-config at boot: autologin for the live session
+[initial_session]
+command = "wraith-session"
+user = "$user"
+CONFIG

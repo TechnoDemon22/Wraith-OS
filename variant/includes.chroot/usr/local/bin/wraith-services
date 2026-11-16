@@ -1,0 +1,160 @@
+#!/usr/bin/python3
+"""wraith-services: see and control the heavy services the image keeps off.
+
+Databases, servers, scanners and daemons are installed but not running, so
+they cost no RAM until you need them. This lists the ones on this system and
+starts or stops them. Starting/stopping needs admin rights (pkexec or sudo).
+
+usage: wraith-services                 list installed heavy services
+       wraith-services start UNIT      start now (until reboot)
+       wraith-services stop UNIT
+       wraith-services enable UNIT     start now and at every boot
+       wraith-services disable UNIT    stop and don't start at boot
+       wraith-services --menu          pick from a menu
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/wraith")
+from wraith_common import human_size  # noqa: E402
+
+LIST = Path("/usr/local/share/wraith/heavy-services.list")
+ACTIONS = ("start", "stop", "enable", "disable")
+
+
+def load_list(path: Path = LIST) -> list:
+    entries = []
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return entries
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        unit, _, description = line.partition("\t")
+        entries.append((unit.strip(), description.strip()))
+    return entries
+
+
+def parse_show(text: str) -> dict:
+    """Parse `systemctl show -p ... unit1 unit2` output (blank-line separated)."""
+    units = {}
+    for block in text.strip().split("\n\n"):
+        props = {}
+        for line in block.splitlines():
+            key, _, value = line.partition("=")
+            props[key] = value
+        if props.get("Id"):
+            units[props["Id"]] = props
+    return units
+
+
+def query(units: list) -> dict:
+    if not units or not shutil.which("systemctl"):
+        return {}
+    result = subprocess.run(
+        ["systemctl", "show", "--no-pager",
+         "-p", "Id,LoadState,ActiveState,UnitFileState,MemoryCurrent", *units],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=False,
+    )
+    return parse_show(result.stdout)
+
+
+def installed(entries: list) -> list:
+    states = query([unit for unit, _ in entries])
+    rows = []
+    for unit, description in entries:
+        props = states.get(unit)
+        if not props or props.get("LoadState") != "loaded":
+            continue
+        memory = props.get("MemoryCurrent", "")
+        mem = int(memory) if memory.isdigit() and int(memory) < 2**63 - 1 else None
+        rows.append({
+            "unit": unit,
+            "description": description,
+            "active": props.get("ActiveState", "?"),
+            "enabled": props.get("UnitFileState", "?"),
+            "memory": mem,
+        })
+    return rows
+
+
+def run_privileged(action: str, unit: str) -> int:
+    if action not in ACTIONS:
+        print(f"wraith-services: unknown action {action}", file=sys.stderr)
+        return 2
+    known = {u for u, _ in load_list()}
+    if unit not in known and f"{unit}.service" in known:
+        unit = f"{unit}.service"
+    if unit not in known:
+        print(f"wraith-services: {unit} is not in {LIST}", file=sys.stderr)
+        return 2
+    command = ["systemctl", action, unit]
+    if action in ("enable", "disable"):
+        command.insert(2, "--now")
+    if os.geteuid() != 0:
+        if os.environ.get("WAYLAND_DISPLAY") and shutil.which("pkexec"):
+            command = ["pkexec", *command]
+        elif shutil.which("sudo"):
+            command = ["sudo", *command]
+    return subprocess.run(command, check=False).returncode
+
+
+def menu(rows: list) -> int:
+    if not rows:
+        print("None of the listed services are installed.")
+        return 0
+    lines = []
+    for row in rows:
+        verb = "Stop " if row["active"] == "active" else "Start"
+        mem = f" {human_size(row['memory'])}" if row["memory"] else ""
+        lines.append(f"{verb}  {row['description']}{mem}  [{row['unit']}]")
+    if not shutil.which("fuzzel"):
+        print("\n".join(lines))
+        return 0
+    result = subprocess.run(
+        ["fuzzel", "--dmenu", "--prompt", "services > ", "--lines", str(min(len(lines), 14)), "--width", "72"],
+        input="\n".join(lines), stdout=subprocess.PIPE, text=True, check=False,
+    )
+    choice = result.stdout.strip()
+    if not choice or "[" not in choice:
+        return 0
+    unit = choice.rsplit("[", 1)[1].rstrip("]")
+    action = "stop" if choice.startswith("Stop") else "start"
+    code = run_privileged(action, unit)
+    if shutil.which("notify-send"):
+        state = "done" if code == 0 else "failed"
+        subprocess.run(["notify-send", "-a", "wraith-services", f"{action} {unit}", state], check=False)
+    return code
+
+
+def main(argv) -> int:
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if argv and argv[0] in ACTIONS:
+        if len(argv) < 2:
+            print(f"usage: wraith-services {argv[0]} UNIT", file=sys.stderr)
+            return 2
+        return run_privileged(argv[0], argv[1])
+    rows = installed(load_list())
+    if argv and argv[0] == "--menu":
+        return menu(rows)
+    if argv:
+        print(f"wraith-services: unknown option {argv[0]}", file=sys.stderr)
+        return 2
+    if not rows:
+        print("None of the listed services are installed.")
+        return 0
+    for row in rows:
+        mem = human_size(row["memory"]) if row["memory"] else "-"
+        print(f"{row['unit']:<34} {row['active']:<9} {row['enabled']:<9} {mem:>6}  {row['description']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

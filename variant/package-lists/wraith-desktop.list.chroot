@@ -1,0 +1,42 @@
+## {{OS_NAME}}: light Wayland desktop
+##
+## labwc (an Openbox-style Wayland compositor) instead of Xfce + Xorg.
+## Xwayland is only started when an X11 app needs it.
+
+# Compositor and session
+labwc
+xwayland
+greetd
+tuigreet
+mate-polkit
+xdg-desktop-portal
+xdg-desktop-portal-wlr
+xdg-desktop-portal-gtk
+
+# Shell pieces
+foot
+fuzzel
+waybar
+mako-notifier
+swaybg
+swaylock
+swayidle
+pcmanfm
+
+# Clipboard, screenshots, hardware keys
+wl-clipboard
+grim
+slurp
+brightnessctl
+libnotify-bin
+
+# Audio (socket-activated: only starts when something plays sound)
+pipewire
+pipewire-pulse
+wireplumber
+
+# Menus, fonts, icons
+python3-xdg
+fonts-dejavu-core
+fonts-jetbrains-mono
+adwaita-icon-theme

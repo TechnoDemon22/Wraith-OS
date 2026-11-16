@@ -1,0 +1,72 @@
+#!/bin/sh
+# {{OS_NAME}} build hook: make labwc + greetd the desktop.
+set -eu
+
+# --- Login screen: greetd running tuigreet --------------------------------
+# Keep the VT and greeter account the Debian package configured.
+python3 - <<'PY'
+import pathlib
+import tomllib
+
+conf = pathlib.Path("/etc/greetd/config.toml")
+vt, user = 7, "_greetd"
+if conf.exists():
+    try:
+        data = tomllib.loads(conf.read_text())
+        vt = data.get("terminal", {}).get("vt", vt)
+        user = data.get("default_session", {}).get("user", user)
+    except Exception as err:
+        print(f"W: could not parse {conf}: {err}")
+vt_value = vt if isinstance(vt, int) else '"' + str(vt) + '"'
+conf.parent.mkdir(parents=True, exist_ok=True)
+conf.write_text(
+    "# {{OS_NAME}} login screen (greetd). Live sessions add an [initial_session]\n"
+    "# autologin at boot: see /usr/lib/live/config/1190-wraith-session\n"
+    "[terminal]\n"
+    f"vt = {vt_value}\n"
+    "\n"
+    "[default_session]\n"
+    "command = \"tuigreet --time --asterisks --greeting '{{OS_NAME}}' --cmd wraith-session\"\n"
+    f"user = \"{user}\"\n"
+)
+pathlib.Path("/tmp/wraith-greeter-user").write_text(user)
+PY
+greeter=$(cat /tmp/wraith-greeter-user)
+rm -f /tmp/wraith-greeter-user
+if ! getent passwd "$greeter" >/dev/null; then
+    adduser --system --group --home /var/lib/greetd --no-create-home "$greeter"
+fi
+getent group video >/dev/null && adduser "$greeter" video >/dev/null 2>&1 || true
+
+# --- greetd is the display manager -----------------------------------------
+for dm in lightdm gdm3 sddm lxdm slim nodm xdm; do
+    if systemctl list-unit-files --no-legend "$dm.service" 2>/dev/null | grep -q .; then
+        systemctl disable "$dm.service" >/dev/null 2>&1 || true
+    fi
+done
+# greetd.service normally carries Alias=display-manager.service; if it
+# doesn't, the symlink below does the same job.
+systemctl enable --force greetd.service || true
+if [ ! -e /etc/systemd/system/display-manager.service ]; then
+    for dir in /usr/lib/systemd/system /lib/systemd/system; do
+        if [ -e "$dir/greetd.service" ]; then
+            ln -sf "$dir/greetd.service" /etc/systemd/system/display-manager.service
+            break
+        fi
+    done
+fi
+mkdir -p /etc/X11
+echo /usr/sbin/greetd >/etc/X11/default-display-manager
+systemctl set-default graphical.target
+
+# --- Default apps ------------------------------------------------------------
+# Tools and .desktop files that call x-terminal-emulator get the shared
+# foot server via wraith-terminal.
+update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator \
+    /usr/local/bin/wraith-terminal 90
+update-alternatives --set x-terminal-emulator /usr/local/bin/wraith-terminal
+
+# --- GTK defaults (dark theme, fonts) ------------------------------------------
+if command -v glib-compile-schemas >/dev/null 2>&1; then
+    glib-compile-schemas /usr/share/glib-2.0/schemas
+fi

@@ -1,0 +1,29 @@
+#!/bin/sh
+# {{OS_NAME}} build hook: write a build report into the image.
+# build.sh copies it next to the ISO.
+set -eu
+
+REPORT=/usr/local/share/wraith/build-report.txt
+mkdir -p "$(dirname "$REPORT")"
+{
+    echo "{{OS_NAME}} {{OS_VERSION}} ({{OS_CODENAME}}) build report"
+    echo
+    [ -r /etc/wraith/build.conf ] && sed 's/^/  /' /etc/wraith/build.conf
+    echo
+    echo "Packages installed: $(dpkg-query -W -f '${db:Status-Status}\n' | grep -c '^installed$')"
+    echo "Installed size (dpkg): $(dpkg-query -W -f '${db:Status-Status} ${Installed-Size}\n' | awk '$1 == "installed" { s += $2 } END { printf "%.1f GB", s / 1024 / 1024 }')"
+    echo
+    echo "Largest packages (MB):"
+    dpkg-query -W -f '${db:Status-Status} ${Installed-Size} ${binary:Package}\n' |
+        awk '$1 == "installed" { printf "  %8.1f  %s\n", $2 / 1024, $3 }' | sort -rn | head -n 25
+    echo
+    echo "Services enabled at boot:"
+    systemctl list-unit-files --no-legend --no-pager --state=enabled --type=service,socket,timer 2>/dev/null |
+        awk '{ print "  " $1 }'
+    echo
+    [ -r /usr/local/share/wraith/performance.txt ] && cat /usr/local/share/wraith/performance.txt
+    echo
+    echo "Branding audit: $(grep -c '^brand ' /usr/local/share/wraith/branding-audit.txt 2>/dev/null || echo 0) brand image(s) left,"
+    echo "  see /usr/local/share/wraith/branding-audit.txt"
+} >"$REPORT"
+echo "report: written to $REPORT"

@@ -1,0 +1,10 @@
+# {{OS_NAME}}: desktop defaults for GTK/GNOME apps. The "zz_" prefix makes
+# these win over other overrides, which are applied in name order.
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'
+gtk-theme='Adwaita'
+icon-theme='Adwaita'
+cursor-theme='Adwaita'
+font-name='DejaVu Sans 10'
+monospace-font-name='JetBrains Mono 10'
+enable-animations=false

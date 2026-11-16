@@ -1,0 +1,11 @@
+#!/bin/sh
+# Lock / log out / suspend / reboot / shut down menu.
+choice=$(printf '%s\n' "Lock" "Log out" "Suspend" "Reboot" "Shut down" |
+    fuzzel --dmenu --prompt "power > " --lines 5 --width 24) || exit 0
+case "$choice" in
+    "Lock") exec wraith-lock ;;
+    "Log out") exec labwc --exit ;;
+    "Suspend") exec systemctl suspend ;;
+    "Reboot") exec systemctl reboot ;;
+    "Shut down") exec systemctl poweroff ;;
+esac

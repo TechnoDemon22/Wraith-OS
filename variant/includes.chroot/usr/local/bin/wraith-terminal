@@ -1,0 +1,26 @@
+#!/bin/sh
+# Open a terminal window.
+#
+# Normally this uses the shared foot server (one process for every window,
+# so a new window costs almost no RAM). With --standalone it starts its own
+# foot process instead: the launcher and menu use that for terminal tools,
+# so each tool runs in its own cgroup (wraith-mem, hibernate, OOM handling).
+#
+# usage: wraith-terminal [--standalone] [-e] [COMMAND ARGS...]
+# (-e is accepted for the Debian x-terminal-emulator convention)
+
+standalone=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --standalone) standalone=1; shift ;;
+        -e) shift; break ;;
+        *) break ;;
+    esac
+done
+
+runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+socket="$runtime/foot-${WAYLAND_DISPLAY:-wayland-0}.sock"
+if [ "$standalone" = 0 ] && [ -S "$socket" ] && command -v footclient >/dev/null 2>&1; then
+    exec footclient "$@"
+fi
+exec foot "$@"

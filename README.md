@@ -1,0 +1,208 @@
+# Wraith OS
+
+A light, live Linux for security work. It boots from USB or a VM. It uses
+Kali's tool packages with a much lighter desktop and a performance layer
+built to stay responsive on small machines.
+
+- **Kali's tools, Kali's updates.** Built on Kali Rolling with Kali's
+  official build scripts. Pick how many tools go in with `--tools`.
+- **Wayland desktop instead of Xfce + Xorg.** It uses labwc (an
+  Openbox-style compositor), a foot terminal server, the fuzzel launcher
+  and the waybar panel. Xwayland starts only when an X11 app needs it.
+- **Memory that goes further.** zram compresses swap in RAM, earlyoom
+  stops the out-of-memory freeze, and boot-time tuning matches the machine
+  (Lite, Balanced or Performance).
+- **Honest per-app RAM.** Every app gets its own cgroup. The panel shows
+  what each app really uses, and you can hibernate idle apps into zram.
+- **Nothing heavy runs by default.** Databases, servers, scanners and
+  daemons are installed but stopped. Start them when you need them.
+
+> **Status: v0.1, first build kit.** The build scripts, configs and tools
+> are linted and unit-tested, but this version has **not been booted on
+> real hardware yet**. Expect the first build to need small fixes. See
+> [Known gaps](#known-gaps).
+
+---
+
+## Build the ISO
+
+You need about **40 GB of free disk** and **30-90 minutes** (more with
+`--tools large` or `everything`). The build downloads several GB of
+packages from Kali's mirrors.
+
+### Option A: Windows, with Kali on WSL2 (no Docker needed)
+
+1. One-time setup in **PowerShell**: `wsl --install -d kali-linux`, then
+   choose a user name and password in the Kali window that opens.
+2. Unzip this kit, e.g. into your Downloads folder.
+3. In the **Kali** window, run (replace `<you>` with your Windows user name):
+
+   ```bash
+   bash /mnt/c/Users/<you>/Downloads/wraith-os/tools/wsl-build.sh
+   ```
+
+The script installs the build tools, builds the ISO in your WSL home folder
+(fast, and Linux file permissions work there), and copies the ISO to your
+Windows **Downloads** folder. If VirtualBox is installed, it also creates a
+VM called "Wraith OS" (4 GB RAM, 2 CPUs) with the ISO attached. Open
+VirtualBox and press Start.
+
+With no options it builds **without the tool collection**: the quickest
+first test (about 30-60 minutes, ~2 GB of downloads). Then run it again with
+`--tools default` for Kali's standard tools. Downloads are reused, and the VM
+gets the new ISO. Other options: `--no-vm`, `--vm-memory 6144`, and any
+`build.sh` option.
+
+### Option B: any Linux (or WSL2 with Docker Desktop), using a container
+
+1. Install **Docker Desktop** with the WSL2 backend (Windows), or Docker
+   or Podman (Linux).
+2. Clone this repository **inside WSL** (e.g. `~/wraith-os`, not
+   `/mnt/c/...`). The build also works from a Windows drive, just slower.
+3. Build:
+
+   ```bash
+   ./build-in-container.sh --tools default
+   ```
+
+The ISO, its checksum and a build report appear in `images/`. Downloads are
+kept in a container volume, so rebuilds are much faster.
+
+### Option C: on GitHub (nothing to install)
+
+Push this repository to a **private** GitHub repo, then push a tag named
+`build-<tools>-<anything>`, for example:
+
+```bash
+git tag build-none-1 && git push origin build-none-1      # quickest first ISO
+git tag build-default-1 && git push origin build-default-1  # with Kali's standard tools
+```
+
+You can also open **Actions, ci, Run workflow**. GitHub builds the ISO
+(about an hour) and publishes it on the repo's **Releases** page as a
+pre-release. Files bigger than 2 GB are split, and the release notes show
+how to join them. Release files don't use your Actions storage quota.
+In a **public** repo, releases are public downloads, so these builds
+automatically use `--debrand-strict` (see
+[Before you share an ISO publicly](#before-you-share-an-iso-publicly)).
+
+### Option D: on Kali Linux
+
+```bash
+sudo apt install -y git live-build cdebootstrap python3
+sudo ./build.sh --tools default
+```
+
+### Build options
+
+| Option | What it does |
+| --- | --- |
+| `--tools none` | Kali's core system only, with no tool collection. Fastest test build. |
+| `--tools headless` | Kali's command-line tools |
+| `--tools default` | Kali's standard selection (what the Kali ISO ships) |
+| `--tools large` / `everything` | Bigger Kali selections. `everything` is very large. |
+| `--with-defensive` | Adds Kali Purple's defensive sets (identify, protect, detect, respond, recover) |
+| `--slim` | Drops translations and docs for a smaller ISO |
+| `--installer` | Adds Kali's text installer (Kali-branded, see below) |
+| `--debrand-strict` | Deletes Kali logo and theme images. Do this before sharing ISOs. |
+| `--dry-run` | Prepares everything without building, to see what would go in |
+| `--update` / `--kali-live-ref REF` | Updates or pins Kali's build scripts |
+
+Run `./build.sh --help` for the full list.
+
+## Try it
+
+- **VM:** `qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -cdrom images/wraith-0.1-live-amd64.iso`.
+  In VirtualBox, use the VMSVGA graphics controller and 4 GB of RAM.
+- **USB:** write the ISO in DD mode (Rufus) or with `sudo dd if=… of=/dev/sdX bs=4M status=progress`.
+- **Login:** the live session logs in automatically. User `wraith`,
+  password `wraith`. Change these in `branding.env`.
+
+### Keys
+
+| Keys | Action |
+| --- | --- |
+| Super+Enter / Super+Space | Terminal / launcher |
+| Super+E / Super+B | Files / browser |
+| Super+M / Super+H | Memory by app / hibernate an app |
+| Super+L / Super+Esc | Lock / power menu |
+| Super+Q, Super+F, Super+arrows | Close, fullscreen, maximize/minimize/snap |
+| Super+1..4, Super+Shift+1..4 | Switch / move to desktop |
+| Print, Shift+Print | Screenshot, full or region |
+
+Right-click the desktop for the menu. **Applications** lists Kali's tool
+categories.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `wraith-mem` | Memory per app (each app's cgroup), plus zram compression |
+| `wraith-hibernate list / freeze / thaw APP` | Pause an idle app and compress its RAM. Waking it is instant. |
+| `wr CMD` (`wraith-run`) | Run a command in its own cgroup. `--bg` lowers its CPU priority. |
+| `wraith-services` | Lists heavy services. `start/stop/enable/disable NAME` controls them. |
+| `wraith-tune --status` | Active profile, RAM and zram state. `sudo wraith-tune --set lite` changes the profile. |
+
+## How light is it?
+
+The target is **under 300 MB of RAM used at idle** on the live desktop. A
+default Kali Xfce session uses roughly 0.8-1 GB. These numbers still have to
+be measured on the first real builds. To measure, boot, wait two minutes,
+open a terminal and run `free -h` and `wraith-mem`.
+
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) explains every tweak: what it
+does, why, and how to check or undo it.
+
+## Project layout
+
+```
+branding.env            name, version, live user, colours (edit this)
+build.sh                builds on Kali: overlays our variant on kali-live
+build-in-container.sh   same, inside a Kali container (WSL2, any Linux, CI)
+variant/                the live-build variant copied into kali-live
+  package-lists/        what gets installed (+ overrides of Kali's lists)
+  hooks/live/           scripts run inside the image during the build
+  includes.chroot/      files copied into the image (/etc, /usr/local)
+  bootloaders/, includes.binary/   boot menus (rebranded)
+tools/                  render.py (branding), make-art.py (splash and
+                        wallpaper), preflight.sh, lint.sh, Containerfile
+tests/                  unit tests (python3 -m unittest discover -s tests)
+docs/                   performance notes, customizing, roadmap
+```
+
+How a build works: `build.sh` downloads Kali's
+[kali-live](https://gitlab.com/kalilinux/build-scripts/kali-live) scripts and
+copies `variant/` in as `kali-config/variant-wraith`. It fills in the
+branding, draws the boot splash, checks every package exists, then runs
+Kali's own `build.sh --variant wraith`. Files in the variant with the same
+path as Kali's defaults replace them: the live user setup, package lists
+and boot menus.
+
+## Before you share an ISO publicly
+
+Kali Linux is a trademark of OffSec. Kali's EULA says a modified image must
+replace every image containing the Kali trademark. Building for yourself is
+fine. Before you publish an ISO:
+
+1. Build with `--debrand-strict`.
+2. Check `images/*.branding-audit.txt`. Every remaining `brand` line must
+   be gone, and check the `review` lines too.
+3. Don't use `--installer` until the installer is rebranded (on the roadmap).
+4. Check the licences of Kali's non-free packages in your tool selection.
+   Some, like Burp Suite Community, are proprietary.
+5. Don't use "Kali" in your OS name or domain.
+
+## Known gaps
+
+- Not yet booted: package names are checked by `preflight.sh` at build
+  time, but the desktop has only been checked statically (configs parsed,
+  scripts linted, tools unit-tested).
+- No installer of its own yet. It's a live system with optional USB
+  persistence.
+- Qt apps (e.g. Wireshark) use the light Qt theme. A dark Qt theme is on the
+  roadmap.
+- Tools you start by hand in a terminal share that terminal's cgroup
+  (tools started from the menu or launcher get their own). Use `wr` to give
+  a heavy job its own cgroup.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.

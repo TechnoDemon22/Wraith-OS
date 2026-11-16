@@ -1,0 +1,17 @@
+## {{OS_NAME}}: base system
+##
+## Kali's core system and tool menu, without any of Kali's desktop
+## metapackages (kali-desktop-*), which would pull in Xfce/MATE and lightdm.
+## The tool selection lives in wraith-tools.list.chroot, which build.sh
+## writes from the --tools option.
+
+kali-linux-core
+kali-menu
+zsh
+sudo
+network-manager
+dbus-user-session
+xdg-utils
+xdg-user-dirs
+firefox-esr
+python3

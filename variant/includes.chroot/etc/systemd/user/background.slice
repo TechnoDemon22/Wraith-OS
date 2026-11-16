@@ -1,0 +1,8 @@
+[Unit]
+Description=Low-priority apps (wraith-run --bg)
+
+[Slice]
+# app.slice has the default weight of 100: background jobs get a fifth of
+# the CPU time interactive apps get when both are busy, and all of it when
+# nothing else wants it.
+CPUWeight=20

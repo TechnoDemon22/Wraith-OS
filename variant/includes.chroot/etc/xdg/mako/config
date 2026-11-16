@@ -1,0 +1,16 @@
+# {{OS_NAME}} notifications (mako(5))
+font=DejaVu Sans 10
+background-color={{COLOR_SURFACE}}
+text-color={{COLOR_TEXT}}
+border-color={{COLOR_ACCENT}}
+border-size=1
+border-radius=6
+padding=10
+margin=10
+width=380
+default-timeout=6000
+max-visible=4
+
+[urgency=high]
+border-color=#ff6369
+default-timeout=0

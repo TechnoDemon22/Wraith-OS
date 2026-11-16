@@ -1,0 +1,143 @@
+#!/usr/bin/python3
+"""wraith-hibernate: pause an idle app and squeeze its memory into zram.
+
+A hibernated app uses no CPU, and most of its RAM is compressed into zram
+(typically 2-4x smaller). Waking it is instant: pages come back as the app
+touches them. Only apps started from the launcher, menu or wraith-run can be
+hibernated, because they each have their own cgroup.
+
+Do not hibernate an app that is in the middle of a job (a scan, a download,
+a capture): it stops completely until you wake it.
+
+usage: wraith-hibernate list
+       wraith-hibernate freeze APP     (APP: name from `list` or unit name)
+       wraith-hibernate thaw APP
+       wraith-hibernate toggle APP
+       wraith-hibernate --menu         (pick from a menu, used by the panel)
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/wraith")
+from wraith_common import app_groups, collect_groups, find_group, human_size, read_int  # noqa: E402
+
+
+def notify(title: str, body: str) -> None:
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "wraith-hibernate", title, body], check=False)
+    print(f"{title}: {body}")
+
+
+def systemctl_user(action: str, unit: str) -> bool:
+    if not shutil.which("systemctl"):
+        return False
+    result = subprocess.run(
+        ["systemctl", "--user", action, unit],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=False,
+    )
+    return result.returncode == 0
+
+
+def write_freeze(path: Path, value: str) -> bool:
+    try:
+        (path / "cgroup.freeze").write_text(value)
+        return True
+    except OSError:
+        return False
+
+
+def reclaim(path: Path, amount: int) -> None:
+    """Ask the kernel to push this cgroup's pages out to zram (Linux 5.19+)."""
+    if amount <= 0:
+        return
+    try:
+        (path / "memory.reclaim").write_text(str(amount))
+    except OSError:
+        # EAGAIN: the kernel reclaimed less than asked. That's fine.
+        pass
+
+
+def freeze(group) -> int:
+    before = group.memory
+    if not systemctl_user("freeze", group.unit) and not write_freeze(group.path, "1"):
+        notify("Could not hibernate", group.label)
+        return 1
+    reclaim(group.path, before)
+    after = read_int(group.path / "memory.current") or 0
+    notify(
+        f"Hibernated {group.label}",
+        f"RAM {human_size(before)} -> {human_size(after)} (the rest is compressed in zram)",
+    )
+    return 0
+
+
+def thaw(group) -> int:
+    if not systemctl_user("thaw", group.unit) and not write_freeze(group.path, "0"):
+        notify("Could not wake", group.label)
+        return 1
+    notify(f"Woke {group.label}", "Running again")
+    return 0
+
+
+def menu(groups) -> int:
+    if not groups:
+        notify("Nothing to hibernate", "Only apps started from the launcher or with wraith-run can be hibernated.")
+        return 0
+    lines = []
+    for group in groups:
+        state = "Wake     " if group.frozen else "Hibernate"
+        size = human_size(group.memory) + (f" +{human_size(group.swap)} zram" if group.swap else "")
+        lines.append(f"{state}  {group.label}  ({size})  [{group.unit}]")
+    if not shutil.which("fuzzel"):
+        print("\n".join(lines))
+        return 0
+    result = subprocess.run(
+        ["fuzzel", "--dmenu", "--prompt", "hibernate > ", "--lines", str(min(len(lines), 12)), "--width", "70"],
+        input="\n".join(lines), stdout=subprocess.PIPE, text=True, check=False,
+    )
+    choice = result.stdout.strip()
+    if not choice or "[" not in choice:
+        return 0
+    unit = choice.rsplit("[", 1)[1].rstrip("]")
+    group = find_group(groups, unit)
+    if group is None:
+        return 1
+    return thaw(group) if group.frozen else freeze(group)
+
+
+def main(argv) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    groups = app_groups(collect_groups(os.getuid()))
+    command = argv[0]
+    if command == "--menu":
+        return menu(groups)
+    if command == "list":
+        if not groups:
+            print("No hibernatable apps (start apps from the launcher or with wraith-run).")
+        for group in groups:
+            state = "hibernated" if group.frozen else "running"
+            print(f"{group.label:<30} {human_size(group.memory):>7}  {state:<10}  {group.unit}")
+        return 0
+    if command in ("freeze", "thaw", "toggle"):
+        if len(argv) < 2:
+            print(f"usage: wraith-hibernate {command} APP", file=sys.stderr)
+            return 2
+        group = find_group(groups, argv[1])
+        if group is None:
+            print(f"wraith-hibernate: no app matching '{argv[1]}' (see: wraith-hibernate list)", file=sys.stderr)
+            return 1
+        if command == "toggle":
+            return thaw(group) if group.frozen else freeze(group)
+        return freeze(group) if command == "freeze" else thaw(group)
+    print(f"wraith-hibernate: unknown command '{command}'", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

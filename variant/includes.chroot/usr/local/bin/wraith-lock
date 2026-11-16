@@ -1,0 +1,5 @@
+#!/bin/sh
+# Lock the screen (Super+L, and automatically after 10 idle minutes).
+pgrep -x swaylock >/dev/null 2>&1 && exit 0
+exec swaylock --daemonize --ignore-empty-password --show-failed-attempts \
+    --color "{{COLOR_BG_RAW}}" "$@"

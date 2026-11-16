@@ -1,0 +1,41 @@
+#!/bin/sh
+# {{OS_NAME}} build hook: keep heavy and network-facing services off.
+#
+# Units are disabled, not masked: `wraith-services start NAME` (or
+# systemctl) still starts them when you need them.
+set -eu
+
+LIST=/usr/local/share/wraith/heavy-services.list
+TAB=$(printf '\t')
+
+unit_exists() {
+    systemctl list-unit-files --no-legend --no-pager "$1" 2>/dev/null | grep -q .
+}
+
+disable_unit() {
+    if unit_exists "$1"; then
+        systemctl disable "$1" >/dev/null 2>&1 || true
+        echo "services: disabled $1"
+    fi
+}
+
+while IFS="$TAB" read -r unit _description; do
+    case "$unit" in
+        ''|'#'*) continue ;;
+    esac
+    disable_unit "$unit"
+done <"$LIST"
+
+# Background jobs that only cost boot time and disk I/O on a live system
+for unit in apt-daily.timer apt-daily-upgrade.timer man-db.timer \
+    e2scrub_all.timer phpsessionclean.timer packagekit.service \
+    unattended-upgrades.service sysstat.service mdmonitor.service \
+    iscsid.socket iscsid.service open-iscsi.service \
+    multipathd.socket multipathd.service \
+    NetworkManager-wait-online.service systemd-networkd-wait-online.service; do
+    disable_unit "$unit"
+done
+
+# One out-of-memory handler only: earlyoom (systemd-oomd would compete)
+disable_unit systemd-oomd.service
+disable_unit systemd-oomd.socket

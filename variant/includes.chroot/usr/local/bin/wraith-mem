@@ -1,0 +1,151 @@
+#!/usr/bin/python3
+"""wraith-mem: show how much memory each app is really using.
+
+Reads the cgroup of every app (each app started from the launcher or with
+wraith-run has its own), so a browser with 30 processes counts as one line.
+
+usage: wraith-mem [--top N] [--json | --waybar | --notify]
+
+  (no option)  table of apps, services and the desktop session
+  --json       the same as JSON
+  --waybar     one-line summary for the panel (custom module, return-type json)
+  --notify     desktop notification with the biggest apps
+  --top N      how many entries to show (default 12; waybar/notify use 8)
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/local/lib/wraith")
+from wraith_common import collect_groups, human_size, meminfo, zram_stats  # noqa: E402
+
+
+def pressure_class(info: dict) -> str:
+    total = info.get("MemTotal", 0)
+    available = info.get("MemAvailable", 0)
+    if not total:
+        return "normal"
+    free_pct = available * 100 / total
+    if free_pct < 8:
+        return "critical"
+    if free_pct < 20:
+        return "warning"
+    return "normal"
+
+
+def summary_lines(info: dict, zram) -> list:
+    lines = []
+    total = info.get("MemTotal", 0)
+    available = info.get("MemAvailable", 0)
+    if total:
+        lines.append(f"RAM: {human_size(total - available)} used of {human_size(total)}"
+                     f" ({human_size(available)} available)")
+    if zram.devices:
+        if zram.orig_data:
+            lines.append(f"zram: {human_size(zram.orig_data)} stored in"
+                         f" {human_size(zram.mem_used)} of RAM ({zram.ratio:.1f}x)")
+        else:
+            lines.append(f"zram: ready ({human_size(zram.disksize)}), nothing compressed yet")
+    return lines
+
+
+def entry_line(group, width: int = 34) -> str:
+    flags = []
+    if group.frozen:
+        flags.append("hibernated")
+    if group.kind == "background":
+        flags.append("low priority")
+    flag_text = f"  [{', '.join(flags)}]" if flags else ""
+    swap = f" (+{human_size(group.swap)} compressed)" if group.swap else ""
+    label = group.label if len(group.label) <= width else group.label[: width - 1] + "~"
+    return f"{label:<{width}} {human_size(group.memory):>7}{swap}{flag_text}"
+
+
+def as_dict(group) -> dict:
+    return {
+        "unit": group.unit,
+        "label": group.label,
+        "kind": group.kind,
+        "memory": group.memory,
+        "swap": group.swap,
+        "frozen": group.frozen,
+        "processes": group.procs,
+    }
+
+
+def waybar_payload(groups, info: dict, zram, top: int) -> dict:
+    apps = [g for g in groups if g.kind != "session"] or groups
+    if apps:
+        lead = apps[0]
+        label = lead.label if len(lead.label) <= 16 else lead.label[:15] + "~"
+        text = f"{label} {human_size(lead.memory)}"
+    else:
+        text = "apps -"
+    tooltip = ["Memory by app (click: details, right-click: hibernate)", ""]
+    tooltip += [entry_line(g, 26) for g in groups[:top]]
+    tooltip += [""] + summary_lines(info, zram)
+    total = info.get("MemTotal", 0) or 1
+    used_pct = round((total - info.get("MemAvailable", 0)) * 100 / total)
+    return {
+        "text": text,
+        "tooltip": "\n".join(tooltip),
+        "class": pressure_class(info),
+        "percentage": used_pct,
+    }
+
+
+def notify(groups, info: dict, zram, top: int) -> None:
+    body = [entry_line(g, 26) for g in groups[:top]] + [""] + summary_lines(info, zram)
+    if shutil.which("notify-send"):
+        subprocess.run(
+            ["notify-send", "-a", "wraith-mem", "-t", "12000", "Memory by app", "\n".join(body)],
+            check=False,
+        )
+    else:
+        print("\n".join(body))
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(add_help=True, description="Memory by app (cgroup v2)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true")
+    mode.add_argument("--waybar", action="store_true")
+    mode.add_argument("--notify", action="store_true")
+    parser.add_argument("--top", type=int, default=None)
+    parser.add_argument("--uid", type=int, default=None, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+
+    groups = collect_groups(args.uid if args.uid is not None else os.getuid())
+    info = meminfo()
+    zram = zram_stats()
+
+    if args.waybar:
+        print(json.dumps(waybar_payload(groups, info, zram, args.top or 8)))
+        return 0
+    if args.json:
+        print(json.dumps({
+            "groups": [as_dict(g) for g in groups[: args.top or len(groups)]],
+            "meminfo": {k: info.get(k) for k in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree")},
+            "zram": {"devices": zram.devices, "stored": zram.orig_data,
+                     "compressed": zram.compr_data, "ram_used": zram.mem_used},
+        }, indent=2))
+        return 0
+    if args.notify:
+        notify(groups, info, zram, args.top or 8)
+        return 0
+
+    if not groups:
+        print("No cgroup data found (needs cgroup v2 and a systemd login session).")
+    for group in groups[: args.top or 12]:
+        print(entry_line(group))
+    print()
+    print("\n".join(summary_lines(info, zram)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

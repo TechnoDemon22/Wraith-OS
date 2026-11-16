@@ -1,0 +1,13 @@
+## Replaces Kali's common/package-lists/virtualization.list.chroot.
+##
+## Guest agents that work without an X server. Dropped from Kali's list:
+## virtualbox-guest-x11, open-vm-tools-desktop and spice-vdagent (X11-only
+## helpers) and xrdp (an X11 remote desktop server, i.e. a network service).
+
+#if ARCHITECTURES amd64 i386
+hyperv-daemons
+#endif
+#if ARCHITECTURES amd64 i386 arm64
+open-vm-tools
+#endif
+qemu-guest-agent

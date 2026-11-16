@@ -1,0 +1,5 @@
+#!/bin/sh
+# App launcher (Super+Space). Every app it starts goes through wraith-run,
+# so it gets its own cgroup (see /etc/xdg/fuzzel/fuzzel.ini).
+pkill -x fuzzel 2>/dev/null && exit 0   # pressing the key again closes it
+exec fuzzel "$@"

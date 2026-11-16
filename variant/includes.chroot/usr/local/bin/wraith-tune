@@ -1,0 +1,269 @@
+#!/usr/bin/python3
+"""wraith-tune: adaptive performance profile for {{OS_NAME}}.
+
+At every boot this picks a profile from the amount of RAM (or the one you
+set) and applies it: memory reclaim settings that suit zram, write-back
+limits that keep big copies from freezing the desktop, and how many content
+processes Firefox may use.
+
+  lite         under 6 GB RAM   (old laptops, small VMs)
+  balanced     6 to 14 GB       (typical 8 GB machines)
+  performance  14 GB and up
+
+usage: wraith-tune --status [--pause]    show the active profile and memory state
+       wraith-tune --set auto|lite|balanced|performance   (as root) choose and apply
+       wraith-tune --apply                (as root) apply the configured profile
+       wraith-tune --dry-run              show what --apply would change
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/wraith")
+from wraith_common import human_size, meminfo, zram_stats  # noqa: E402
+
+PROFILES = ("lite", "balanced", "performance")
+CONFIG = "etc/wraith/profile"
+STATE = "run/wraith/profile.json"
+FIREFOX_PREF_DIRS = (
+    "usr/lib/firefox-esr/browser/defaults/preferences",
+    "usr/lib/firefox-esr/defaults/pref",
+)
+FIREFOX_PREF_FILE = "zz-wraith-profile.js"
+LIVE_JOURNAL = "run/systemd/journald.conf.d/50-wraith-live.conf"
+
+GIB = 1024 ** 3
+MIB = 1024 ** 2
+
+
+def choose_profile(mem_total: int) -> str:
+    """Pick a profile from MemTotal in bytes. MemTotal is a little under the
+    installed RAM (an 8 GB machine reports about 7.6 GiB), hence 6 and 14."""
+    if mem_total < 6 * GIB:
+        return "lite"
+    if mem_total < 14 * GIB:
+        return "balanced"
+    return "performance"
+
+
+@dataclass
+class Settings:
+    profile: str
+    sysctl: dict = field(default_factory=dict)
+    firefox: dict = field(default_factory=dict)
+
+
+def settings_for(profile: str, zram_active: bool) -> Settings:
+    if profile not in PROFILES:
+        raise ValueError(f"unknown profile {profile!r}")
+    index = PROFILES.index(profile)
+    settings = Settings(profile=profile)
+    # zram makes swapping cheap (it's compressed RAM, not disk), so the
+    # kernel should prefer it over dropping file cache. 200 is the maximum.
+    settings.sysctl["vm/swappiness"] = str((180, 150, 100)[index] if zram_active else 60)
+    settings.sysctl["vm/vfs_cache_pressure"] = str((100, 80, 50)[index])
+    # Small dirty limits: writes to slow USB sticks are flushed in small
+    # steps instead of stalling every app at once.
+    settings.sysctl["vm/dirty_background_bytes"] = str((16, 32, 64)[index] * MIB)
+    settings.sysctl["vm/dirty_bytes"] = str((64, 128, 256)[index] * MIB)
+
+    settings.firefox["browser.sessionstore.interval"] = 60000
+    if profile == "lite":
+        settings.firefox["dom.ipc.processCount"] = 2
+        settings.firefox["dom.ipc.processCount.webIsolated"] = 1
+        settings.firefox["browser.tabs.unloadOnLowMemory"] = True
+    elif profile == "balanced":
+        settings.firefox["dom.ipc.processCount"] = 4
+        settings.firefox["dom.ipc.processCount.webIsolated"] = 2
+        settings.firefox["browser.tabs.unloadOnLowMemory"] = True
+    return settings
+
+
+def firefox_prefs_text(prefs: dict) -> str:
+    lines = [
+        "// Written at boot by wraith-tune for the current performance profile.",
+        "// Do not edit: change the profile with `sudo wraith-tune --set ...`.",
+    ]
+    for key, value in prefs.items():
+        if isinstance(value, bool):
+            literal = "true" if value else "false"
+        elif isinstance(value, int):
+            literal = str(value)
+        else:
+            literal = json.dumps(str(value))
+        lines.append(f'pref("{key}", {literal});')
+    return "\n".join(lines) + "\n"
+
+
+def read_configured(root: Path) -> str:
+    try:
+        value = (root / CONFIG).read_text().strip().lower()
+    except OSError:
+        return "auto"
+    return value if value in PROFILES or value == "auto" else "auto"
+
+
+def is_live(root: Path) -> bool:
+    try:
+        return "boot=live" in (root / "proc/cmdline").read_text().split()
+    except OSError:
+        return False
+
+
+@dataclass
+class Plan:
+    configured: str
+    settings: Settings
+    live: bool
+    mem_total: int
+    zram_active: bool
+
+
+def make_plan(root: Path) -> Plan:
+    info = meminfo(root / "proc/meminfo")
+    mem_total = info.get("MemTotal", 0)
+    zram = zram_stats(root / "sys/block")
+    configured = read_configured(root)
+    profile = choose_profile(mem_total) if configured == "auto" else configured
+    return Plan(
+        configured=configured,
+        settings=settings_for(profile, zram.devices > 0),
+        live=is_live(root),
+        mem_total=mem_total,
+        zram_active=zram.devices > 0,
+    )
+
+
+def apply(plan: Plan, root: Path, restart_journal: bool = True) -> list:
+    """Apply a plan under root. Returns a list of error strings."""
+    errors = []
+    for key, value in plan.settings.sysctl.items():
+        try:
+            (root / "proc/sys" / key).write_text(value)
+        except OSError as err:
+            errors.append(f"sysctl {key.replace('/', '.')}: {err.strerror}")
+
+    for rel in FIREFOX_PREF_DIRS:
+        pref_dir = root / rel
+        if pref_dir.is_dir():
+            try:
+                (pref_dir / FIREFOX_PREF_FILE).write_text(firefox_prefs_text(plan.settings.firefox))
+            except OSError as err:
+                errors.append(f"firefox prefs: {err.strerror}")
+            break
+
+    if plan.live:
+        # Live sessions keep logs in RAM only and small.
+        conf = root / LIVE_JOURNAL
+        if not conf.exists():
+            try:
+                conf.parent.mkdir(parents=True, exist_ok=True)
+                conf.write_text("[Journal]\nStorage=volatile\nRuntimeMaxUse=24M\n")
+                if restart_journal:
+                    subprocess.run(["systemctl", "restart", "systemd-journald.service"], check=False)
+            except OSError as err:
+                errors.append(f"journald live config: {err.strerror}")
+
+    state = {
+        "configured": plan.configured,
+        "profile": plan.settings.profile,
+        "live": plan.live,
+        "mem_total": plan.mem_total,
+        "zram": plan.zram_active,
+        "sysctl": plan.settings.sysctl,
+    }
+    try:
+        (root / STATE).parent.mkdir(parents=True, exist_ok=True)
+        (root / STATE).write_text(json.dumps(state, indent=2) + "\n")
+    except OSError as err:
+        errors.append(f"state file: {err.strerror}")
+    return errors
+
+
+def status(root: Path) -> str:
+    lines = []
+    try:
+        state = json.loads((root / STATE).read_text())
+        mode = "automatic" if state.get("configured") == "auto" else "set by you"
+        lines.append(f"Profile: {state.get('profile')} ({mode})")
+    except (OSError, ValueError):
+        lines.append("Profile: not applied yet (wraith-tune.service has not run)")
+    info = meminfo(root / "proc/meminfo")
+    if info:
+        total, avail = info.get("MemTotal", 0), info.get("MemAvailable", 0)
+        lines.append(f"RAM: {human_size(total - avail)} used of {human_size(total)}"
+                     f" ({human_size(avail)} available)")
+    zram = zram_stats(root / "sys/block")
+    if zram.devices:
+        if zram.orig_data:
+            lines.append(f"zram: {human_size(zram.orig_data)} of data held in {human_size(zram.mem_used)}"
+                         f" of RAM ({zram.ratio:.1f}x compression), size {human_size(zram.disksize)}")
+        else:
+            lines.append(f"zram: ready ({human_size(zram.disksize)}), nothing compressed yet")
+    else:
+        lines.append("zram: not active")
+    for key in ("vm/swappiness", "vm/vfs_cache_pressure", "vm/dirty_bytes"):
+        try:
+            lines.append(f"{key.replace('/', '.')} = {(root / 'proc/sys' / key).read_text().strip()}")
+        except OSError:
+            pass
+    lines.append("Live session (logs kept in RAM)" if is_live(root) else "Installed system")
+    return "\n".join(lines)
+
+
+def main(argv) -> int:
+    root = Path(os.environ.get("WRAITH_TUNE_ROOT", "/"))
+    pause = "--pause" in argv
+    argv = [a for a in argv if a != "--pause"]
+    code = 0
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+    elif argv[0] == "--status":
+        print(status(root))
+    elif argv[0] == "--dry-run":
+        plan = make_plan(root)
+        print(f"profile: {plan.settings.profile} (configured: {plan.configured},"
+              f" RAM {human_size(plan.mem_total)}, zram {'on' if plan.zram_active else 'off'})")
+        for key, value in plan.settings.sysctl.items():
+            print(f"  sysctl {key.replace('/', '.')} = {value}")
+        for key, value in plan.settings.firefox.items():
+            print(f"  firefox {key} = {value}")
+        if plan.live:
+            print("  journald: RAM only, max 24M (live session)")
+    elif argv[0] in ("--apply", "--set"):
+        if os.geteuid() != 0 and root == Path("/"):
+            print("wraith-tune: run as root (sudo)", file=sys.stderr)
+            return 1
+        if argv[0] == "--set":
+            if len(argv) < 2 or argv[1] not in PROFILES + ("auto",):
+                print("usage: wraith-tune --set auto|lite|balanced|performance", file=sys.stderr)
+                return 2
+            (root / CONFIG).parent.mkdir(parents=True, exist_ok=True)
+            (root / CONFIG).write_text(argv[1] + "\n")
+        plan = make_plan(root)
+        errors = apply(plan, root)
+        print(f"wraith-tune: applied '{plan.settings.profile}' profile"
+              f" ({human_size(plan.mem_total)} RAM, zram {'on' if plan.zram_active else 'off'})")
+        for error in errors:
+            print(f"wraith-tune: warning: {error}", file=sys.stderr)
+        if argv[0] == "--set":
+            print("Firefox picks up the change the next time it starts.")
+    else:
+        print(f"wraith-tune: unknown option {argv[0]}", file=sys.stderr)
+        code = 2
+    if pause:
+        try:
+            input("\nPress Enter to close.")
+        except EOFError:
+            pass
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

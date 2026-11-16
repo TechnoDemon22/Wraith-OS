@@ -1,0 +1,20 @@
+#!/bin/sh
+# {{OS_NAME}} build hook: switch on the memory and responsiveness services.
+set -eu
+
+systemctl enable wraith-tune.service
+systemctl enable earlyoom.service
+
+# zram-tools would add a second zram swap next to zram-generator's
+if systemctl list-unit-files --no-legend zramswap.service 2>/dev/null | grep -q .; then
+    systemctl disable zramswap.service >/dev/null 2>&1 || true
+fi
+
+# The sysctl, tmpfiles and udev files are read at boot. Record what the
+# image ships with for the build report.
+mkdir -p /usr/local/share/wraith
+{
+    echo "zram: $(grep -v '^#' /etc/systemd/zram-generator.conf | grep -E '^(zram-size|compression)' | tr '\n' ' ')"
+    echo "earlyoom: $(dpkg-query -W -f '${Version}' earlyoom 2>/dev/null || echo missing)"
+    echo "kernel: $(dpkg-query -W -f '${binary:Package} ${Version}\n' 'linux-image-[0-9]*' 2>/dev/null | head -n 1)"
+} >/usr/local/share/wraith/performance.txt

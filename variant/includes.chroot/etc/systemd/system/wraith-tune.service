@@ -1,0 +1,14 @@
+[Unit]
+Description={{OS_NAME}} adaptive performance profile
+Documentation=man:sysctl.d(5)
+After=systemd-sysctl.service systemd-journald.service local-fs.target
+Before=display-manager.service
+ConditionPathExists=/usr/local/bin/wraith-tune
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/wraith-tune --apply
+
+[Install]
+WantedBy=multi-user.target

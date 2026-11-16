@@ -1,0 +1,155 @@
+#!/usr/bin/python3
+"""wraith-menu: the "Applications" submenu of the desktop's right-click menu.
+
+labwc runs this as a pipe menu each time the submenu opens. It reads the
+freedesktop menu (including Kali's tool categories from kali-menu) and prints
+it as labwc menu XML. The result is cached until applications change.
+
+usage: wraith-menu [--no-cache] [--menu-file FILE]
+"""
+
+import hashlib
+import os
+import shlex
+import sys
+from pathlib import Path
+from xml.sax.saxutils import quoteattr
+
+MENU_FILE = "/etc/xdg/menus/wraith-applications.menu"
+# With this prefix, wraith-applications.menu picks up the standard
+# menus/applications-merged/ directory, where kali-menu adds its categories.
+MENU_PREFIX = "wraith-"
+
+
+def watch_dirs() -> list:
+    """Directories whose changes (apps added or removed) invalidate the cache."""
+    home = Path.home()
+    data_home = os.environ.get("XDG_DATA_HOME") or str(home / ".local/share")
+    data_dirs = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    config_home = os.environ.get("XDG_CONFIG_HOME") or str(home / ".config")
+    config_dirs = (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")
+    dirs = []
+    for base in [data_home] + data_dirs:
+        if base:
+            dirs += [Path(base) / "applications", Path(base) / "desktop-directories"]
+    for base in [config_home] + config_dirs:
+        if base:
+            dirs += [Path(base) / "menus", Path(base) / "menus/applications-merged"]
+    return dirs
+
+
+def cache_key(menu_file: str, watch=None) -> str:
+    parts = [menu_file]
+    for path in [Path(menu_file)] + list(watch if watch is not None else watch_dirs()):
+        try:
+            parts.append(f"{path}:{path.stat().st_mtime_ns}")
+        except OSError:
+            parts.append(f"{path}:-")
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
+def launch_command(desktop_id: str) -> str:
+    return f"wraith-run --desktop {shlex.quote(desktop_id)}"
+
+
+class Writer:
+    def __init__(self) -> None:
+        self.lines = ["<openbox_pipe_menu>"]
+        self.counter = 0
+
+    def open_menu(self, label: str, depth: int) -> None:
+        self.counter += 1
+        self.lines.append(
+            f'{"  " * depth}<menu id="wraith-apps-{self.counter}" label={quoteattr(label)}>'
+        )
+
+    def close_menu(self, depth: int) -> None:
+        self.lines.append(f'{"  " * depth}</menu>')
+
+    def item(self, label: str, command: str, depth: int) -> None:
+        self.lines.append(
+            f'{"  " * depth}<item label={quoteattr(label)}>'
+            f'<action name="Execute" command={quoteattr(command)} /></item>'
+        )
+
+    def separator(self, depth: int) -> None:
+        self.lines.append(f'{"  " * depth}<separator />')
+
+    def text(self) -> str:
+        return "\n".join(self.lines + ["</openbox_pipe_menu>"]) + "\n"
+
+
+def render_xdg(menu, writer: Writer, depth: int = 1) -> int:
+    """Walk a pyxdg menu. Returns the number of items written."""
+    import xdg.Menu  # local import: only needed here
+
+    count = 0
+    for entry in menu.getEntries():
+        if isinstance(entry, xdg.Menu.Menu):
+            if entry.Show is not True:
+                continue
+            writer.open_menu(entry.getName() or entry.Name, depth)
+            count += render_xdg(entry, writer, depth + 1)
+            writer.close_menu(depth)
+        elif isinstance(entry, xdg.Menu.MenuEntry):
+            if entry.Show is not True:
+                continue
+            desktop = entry.DesktopEntry
+            label = desktop.getName() or entry.DesktopFileID
+            writer.item(label, launch_command(entry.DesktopFileID), depth)
+            count += 1
+        elif isinstance(entry, xdg.Menu.Separator):
+            writer.separator(depth)
+    return count
+
+
+def build(menu_file: str) -> str:
+    writer = Writer()
+    os.environ["XDG_MENU_PREFIX"] = MENU_PREFIX
+    try:
+        import xdg.Menu
+
+        menu = xdg.Menu.parse(menu_file)
+        if render_xdg(menu, writer) == 0:
+            writer.item("No applications found", "true", 1)
+    except Exception as err:  # broken menu files must not break the desktop menu
+        writer.item(f"Menu error: {type(err).__name__}", "wraith-launcher", 1)
+        writer.item("Open the launcher instead", "wraith-launcher", 1)
+    return writer.text()
+
+
+def main(argv) -> int:
+    use_cache = "--no-cache" not in argv
+    menu_file = MENU_FILE
+    if "--menu-file" in argv:
+        menu_file = argv[argv.index("--menu-file") + 1]
+    if not os.path.exists(menu_file):
+        sys.stdout.write(
+            "<openbox_pipe_menu>\n"
+            f"  <item label={quoteattr('Missing ' + menu_file)}>"
+            '<action name="Execute" command="wraith-launcher" /></item>\n'
+            "</openbox_pipe_menu>\n"
+        )
+        return 0
+
+    cache_dir = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "wraith"
+    cache_file = cache_dir / f"menu-{cache_key(menu_file)}.xml"
+    if use_cache and cache_file.is_file():
+        sys.stdout.write(cache_file.read_text())
+        return 0
+
+    text = build(menu_file)
+    sys.stdout.write(text)
+    if use_cache:
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            for old in cache_dir.glob("menu-*.xml"):
+                old.unlink(missing_ok=True)
+            cache_file.write_text(text)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

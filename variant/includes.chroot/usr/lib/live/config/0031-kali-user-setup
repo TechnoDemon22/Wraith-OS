@@ -1,0 +1,58 @@
+#!/bin/sh
+# {{OS_NAME}} live-config hook: finish setting up the live user.
+#
+# Same file name as Kali's 0031-kali-user-setup on purpose, so it replaces
+# it: Kali's version is hard-wired to a user called "kali".
+
+set -u
+
+STAMP=/var/lib/live/config/os-user-setup
+# Already done on an earlier boot (persistence enabled)
+[ -e "$STAMP" ] && exit 0
+
+default_user="{{LIVE_USER}}"
+LIVE_USERNAME=""
+LIVE_USER_PASSWORD=""
+NOZSH=""
+
+# Defaults from the image, then overrides from the kernel command line
+for f in /etc/live/config.conf /etc/live/config.conf.d/*.conf; do
+    # shellcheck source=/dev/null
+    [ -r "$f" ] && . "$f"
+done
+read -r cmdline </proc/cmdline || cmdline=""
+set -f
+for arg in $cmdline; do
+    case "$arg" in
+        username=*|live-config.username=*) LIVE_USERNAME="${arg#*=}" ;;
+        nozsh) NOZSH=1 ;;
+    esac
+done
+set +f
+
+user="${LIVE_USERNAME:-$default_user}"
+if ! id "$user" >/dev/null 2>&1; then
+    echo "W: live user '$user' does not exist, skipping user setup" >&2
+    exit 0
+fi
+
+# Password: well-known live default, documented in the README
+if [ -n "$LIVE_USER_PASSWORD" ]; then
+    printf '%s:%s\n' "$user" "$LIVE_USER_PASSWORD" | chpasswd
+fi
+
+# zsh as the login shell (Kali's shell setup), unless "nozsh" was given
+if [ -z "$NOZSH" ] && [ -x /usr/bin/zsh ]; then
+    chsh --shell /usr/bin/zsh "$user"
+fi
+
+# Groups Kali gives its live user, plus network/device groups
+addgroup --system kaboxer >/dev/null 2>&1 || true
+addgroup --system wireshark >/dev/null 2>&1 || true
+for grp in adm dialout kaboxer vboxsf wireshark netdev plugdev bluetooth; do
+    getent group "$grp" >/dev/null || continue
+    usermod -a -G "$grp" "$user"
+done
+
+mkdir -p "$(dirname "$STAMP")"
+touch "$STAMP"

@@ -1,0 +1,12 @@
+## Replaces Kali's common/package-lists/hardware-support.list.chroot.
+##
+## Same firmware and console support as Kali, but without the Xorg
+## input/video driver sets (xserver-xorg-input-all, xserver-xorg-video-all):
+## the desktop runs on Wayland, which uses the kernel's DRM drivers and
+## libinput directly.
+
+kali-linux-firmware
+
+## Ensure users of the TTY console can change the keyboard layout. Check
+## https://bugs.debian.org/1070679 for details
+console-data

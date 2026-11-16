@@ -1,0 +1,13 @@
+# Build environment: Kali Rolling with Kali's live-build.
+# Used by ../build-in-container.sh; not part of the OS image itself.
+FROM docker.io/kalilinux/kali-rolling
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      live-build cdebootstrap debootstrap apt-utils \
+      git ca-certificates curl wget python3 \
+      xorriso squashfs-tools mtools dosfstools \
+ && apt-get clean \
+ && git config --system --add safe.directory '*'
+
+WORKDIR /src

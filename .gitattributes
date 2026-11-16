@@ -1,0 +1,5 @@
+# Keep Linux line endings on every checkout (Git for Windows would otherwise
+# turn them into CRLF, which breaks the shell scripts inside WSL).
+* text=auto eol=lf
+*.png binary
+*.iso binary

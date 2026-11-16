@@ -1,0 +1,8 @@
+## {{OS_NAME}}: memory and responsiveness
+##
+## zram (compressed swap in RAM), early out-of-memory handling and its
+## desktop notifications. Configuration lives in includes.chroot/etc/.
+
+systemd-zram-generator
+earlyoom
+systembus-notify

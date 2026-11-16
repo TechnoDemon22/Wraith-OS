@@ -1,0 +1,33 @@
+#!/bin/sh
+# {{OS_NAME}} build hook: optional slimming (./build.sh --slim).
+#
+# Removes translations other than English, documentation except copyright
+# files, and translated man pages, and keeps them out of future upgrades.
+set -eu
+
+BUILD_SLIM=0
+# shellcheck source=/dev/null
+[ -r /etc/wraith/build.conf ] && . /etc/wraith/build.conf
+[ "$BUILD_SLIM" = 1 ] || exit 0
+
+cat >/etc/dpkg/dpkg.cfg.d/90-wraith-slim <<'DPKG'
+# {{OS_NAME}} --slim build: keep translations, docs and translated man
+# pages out of the system. Delete this file to get them back on upgrades.
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/locale.alias
+path-include=/usr/share/locale/en*
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/??
+path-exclude=/usr/share/man/??_*
+path-exclude=/usr/share/man/??.*
+DPKG
+
+before=$(du -sm /usr/share | cut -f1)
+find /usr/share/locale -mindepth 1 -maxdepth 1 -type d ! -name 'en*' -exec rm -rf {} +
+find /usr/share/doc -mindepth 1 -type f ! -name copyright -delete
+find /usr/share/doc -mindepth 1 -type l -delete
+find /usr/share/doc -mindepth 1 -type d -empty -delete
+find /usr/share/man -mindepth 1 -maxdepth 1 -type d ! -name 'man*' -exec rm -rf {} +
+after=$(du -sm /usr/share | cut -f1)
+echo "slim: /usr/share went from ${before} MB to ${after} MB"
