@@ -43,6 +43,7 @@ Check: `wraith-tune --status` (zram ratio), `zramctl`, `cat /sys/kernel/mm/lru_g
 | Every app in its own cgroup | `usr/local/bin/wraith-run`, fuzzel's `launch-prefix` | Per-app RAM accounting, hibernation, and the OOM killer can pick one app. |
 | Low-priority slice | `etc/systemd/user/background.slice` | `wr --bg CMD` gets 1/5 of the CPU when interactive apps are busy, and all of it otherwise. |
 | No animations, no shadows | `rc.xml`, `zz_wraith.gschema.override` | Less GPU and CPU work, and the desktop feels instant. |
+| CPU drawing (pixman) in virtual machines | `usr/local/bin/wraith-session` | VMs rarely have GPU acceleration. Software OpenGL (llvmpipe) made the compositor use about 100 MB more RAM and was slower; plain CPU drawing is enough for a 2D desktop. Override with `WLR_RENDERER=gles2` in `~/.config/labwc/environment`. |
 
 ## Adaptive profile (`wraith-tune`)
 
@@ -70,6 +71,13 @@ Don't use it for something mid-job: a paused scan or download stops completely.
 
 - No graphical boot splash (`splash` is removed from the kernel command line).
 - `NetworkManager-wait-online` is disabled, so boot doesn't wait for the network.
+- No library-cache rebuild at every boot. systemd rebuilds caches
+  (`ldconfig.service` and friends) when `/usr` looks newer than the
+  `/etc/.updated` stamp, which is always the case on a live system. The
+  build refreshes the caches and writes the stamps
+  (`hooks/live/wraith-85-finish.hook.chroot`). In the first boot test this
+  took 8 of the 15 seconds to the desktop.
+- The text consoles don't log the live user in (only the desktop does).
 - The **load into RAM** boot entry (`toram`) copies the whole system into
   memory: everything is fast afterwards and the USB stick can be removed.
   It needs RAM larger than the ISO plus working space (8 GB+, ideally 16 GB).

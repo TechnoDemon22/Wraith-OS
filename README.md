@@ -18,10 +18,10 @@ built to stay responsive on small machines.
 - **Nothing heavy runs by default.** Databases, servers, scanners and
   daemons are installed but stopped. Start them when you need them.
 
-> **Status: v0.1, first build kit.** The build scripts, configs and tools
-> are linted and unit-tested, but this version has **not been booted on
-> real hardware yet**. Expect the first build to need small fixes. See
-> [Known gaps](#known-gaps).
+> **Status: v0.1.** The ISO builds on GitHub, and every build is booted
+> automatically in QEMU: BIOS and UEFI boot menus, then the live desktop
+> (see [How light is it?](#how-light-is-it)). It has **not been tried on
+> real hardware yet**. See [Known gaps](#known-gaps).
 
 ---
 
@@ -115,8 +115,15 @@ Run `./build.sh --help` for the full list.
 
 ## Try it
 
-- **VM:** `qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -cdrom images/wraith-0.1-live-amd64.iso`.
-  In VirtualBox, use the VMSVGA graphics controller and 4 GB of RAM.
+- **VirtualBox:**
+  1. Machine > New: type Linux, version Debian (64-bit). Leave the ISO
+     field empty (so VirtualBox doesn't try an unattended install), 4096 MB
+     RAM, 2 CPUs, no virtual hard disk.
+  2. Settings > Display: graphics controller VMSVGA, 128 MB video memory
+     (3D acceleration isn't needed).
+  3. Settings > Storage: click the empty optical drive and choose the ISO.
+  4. Start the VM and press Enter at the boot menu.
+- **QEMU:** `qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -cdrom images/wraith-0.1-live-amd64.iso`
 - **USB:** write the ISO in DD mode (Rufus) or with `sudo dd if=… of=/dev/sdX bs=4M status=progress`.
 - **Login:** the live session logs in automatically. User `wraith`,
   password `wraith`. Change these in `branding.env`.
@@ -148,10 +155,24 @@ categories.
 
 ## How light is it?
 
-The target is **under 300 MB of RAM used at idle** on the live desktop. A
-default Kali Xfce session uses roughly 0.8-1 GB. These numbers still have to
-be measured on the first real builds. To measure, boot, wait two minutes,
-open a terminal and run `free -h` and `wraith-mem`.
+The target is **under 300 MB of RAM used at idle** on the live desktop.
+Every CI build measures it (`tools/boot-test.py`: QEMU with KVM, 4 GB of
+RAM, a `--tools none` build, about a minute after the desktop starts):
+
+| Measure | Result |
+| --- | --- |
+| Boot, kernel start to desktop | about 9 s |
+| RAM used by programs and the kernel (total minus free minus cache, as htop counts it) | about 230 MB |
+| `free`'s "used" (total minus *available*) | about 590 MB |
+
+The two RAM numbers differ because newer versions of `free` also count
+memory the kernel keeps in reserve (raised a little by the reclaim tuning
+below) and cache it can't drop at once. The biggest programs are the panel
+(waybar, ~48 MB), the compositor (~36 MB), the desktop portals (~44 MB)
+and the password-prompt agent (~24 MB). A default Kali Xfce session is
+often quoted at 0.8-1 GB; it hasn't been measured the same way here yet.
+To measure on your machine, boot, wait two minutes, open a terminal and
+run `free -h` and `wraith-mem`.
 
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) explains every tweak: what it
 does, why, and how to check or undo it.
@@ -200,9 +221,8 @@ fine. Before you publish an ISO:
 
 ## Known gaps
 
-- Not yet booted: package names are checked by `preflight.sh` at build
-  time, but the desktop has only been checked statically (configs parsed,
-  scripts linted, tools unit-tested).
+- Booted only in QEMU so far (the automatic test in CI). VirtualBox,
+  VMware and real hardware still need trying.
 - No installer of its own yet. It's a live system with optional USB
   persistence.
 - Qt apps (e.g. Wireshark) use the light Qt theme. A dark Qt theme is on the

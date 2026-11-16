@@ -11,13 +11,17 @@
 - [x] Per-app cgroups (`wraith-run`), `wraith-mem`, `wraith-hibernate`, `wraith-services`
 - [x] Kali tool categories in the desktop menu
 - [x] Kali trademark audit and strict debranding
-- [ ] **First boot on real hardware and in VMs; fix what breaks**
-- [ ] Measure idle RAM and boot time against Kali Xfce; publish the numbers
+- [x] Boot test in CI: every ISO boots in QEMU (BIOS, UEFI, live desktop)
+  and reports boot time, idle RAM and failed services
+- [ ] **First boot on real hardware, VirtualBox and VMware; fix what breaks**
+- [ ] Measure Kali Xfce the same way and publish the comparison
 
 ## v0.2: measure and harden
 
-- RAM budget in CI: boot the ISO in QEMU, read idle memory, fail the build
-  if it grows past the budget
+- RAM budget in CI: fail the build if idle memory grows past the budget
+  (the boot test already measures it)
+- Trim the idle desktop: start the desktop portals only when an app needs
+  them, and look at a lighter panel
 - Dark Qt theme (Wireshark and other Qt tools)
 - Panel indicator for hibernated apps; one-click wake
 - Optional cache warming for the apps you use most (Balanced and Performance only)
