@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# Build the live ISO on top of Kali's official live-build scripts (kali-live).
+# Build the live ISO with live-build from Kali Rolling's packages.
 #
 # Run this on Kali Linux as root, or use ./build-in-container.sh on any
 # other Linux system (including WSL2). See README.md for the details.
+#
+# build.sh drives live-build (lb config + lb build) itself, with the same
+# settings as Kali's official live images, so changes to Kali's wrapper
+# scripts can't break the build.
+# shellcheck disable=SC2153  # OS_NAME, OS_VERSION, OS_ID come from branding.env
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORK="${WORK_DIR:-$ROOT/.work}"
-OUT="${OUT_DIR:-$ROOT/images}"
-KALI_LIVE_URL="${KALI_LIVE_URL:-https://gitlab.com/kalilinux/build-scripts/kali-live.git}"
+# Absolute paths: the build changes directory
+WORK="$(realpath -m "${WORK_DIR:-$ROOT/.work}")"
+OUT="$(realpath -m "${OUT_DIR:-$ROOT/images}")"
+CONFIG="$WORK/config"   # rendered configuration (variant/ + extras)
+LIVE="$WORK/live"       # live-build's tree: chroot, package cache, ISO
+DIST="kali-rolling"
+DEFAULT_MIRROR="http://kali.download/kali"
+PUBLIC_MIRROR="http://http.kali.org/kali"   # APT source inside the image
 
-KALI_LIVE=""
-KALI_LIVE_REF=""
-UPDATE=0
 TOOLS="default"
 DEFENSIVE=0
 INSTALLER=0
@@ -39,22 +46,23 @@ Tools
                        (identify, protect, detect, respond, recover)
 
 Image
-  --installer          include Kali's text installer (Kali-branded, see README)
+  --installer          include the Debian/Kali text installer (Kali-branded, see README)
   --slim               drop translations and documentation (smaller ISO)
   --debrand-strict     delete Kali logo/theme images (do this before sharing ISOs)
   --arch ARCH          amd64 (default: this machine's), i386 or arm64
 
-Kali build scripts
-  --kali-live DIR      use an existing kali-live checkout
-  --kali-live-ref REF  check out this branch/tag/commit of kali-live
-  --update             pull the latest kali-live before building
+Downloads
   --mirror URL         Kali mirror to download packages from
+                       (default: http://kali.download/kali)
 
 Other
-  --dry-run            prepare everything, but don't run the build
+  --dry-run            prepare the configuration, but don't build
   --skip-preflight     don't check package availability first
-  --verbose            show live-build's output
+  --verbose            show all of live-build's output (it is always in the log)
   -h, --help           this help
+
+Environment: WORK_DIR (build tree, default .work), OUT_DIR (results,
+default images), HOST_UID/HOST_GID (owner of the results).
 EOF
 }
 
@@ -72,9 +80,6 @@ while [ $# -gt 0 ]; do
         --slim) SLIM=1 ;;
         --debrand-strict) DEBRAND=1 ;;
         --arch) need_value "$@"; ARCH="$2"; shift ;;
-        --kali-live) need_value "$@"; KALI_LIVE="$2"; shift ;;
-        --kali-live-ref) need_value "$@"; KALI_LIVE_REF="$2"; shift ;;
-        --update) UPDATE=1 ;;
         --mirror) need_value "$@"; MIRROR="$2"; shift ;;
         --dry-run) DRY_RUN=1 ;;
         --skip-preflight) SKIP_PREFLIGHT=1 ;;
@@ -93,6 +98,9 @@ esac
 if [ "$DEFENSIVE" = 1 ]; then
     TOOL_PACKAGES="$TOOL_PACKAGES kali-tools-identify kali-tools-protect kali-tools-detect kali-tools-respond kali-tools-recover"
 fi
+TOOL_PACKAGES="${TOOL_PACKAGES# }"
+MIRROR="${MIRROR:-$DEFAULT_MIRROR}"
+MIRROR="${MIRROR%/}"
 
 # --- Branding ---------------------------------------------------------------
 command -v python3 >/dev/null || die "python3 is required"
@@ -101,64 +109,54 @@ python3 "$ROOT/tools/branding.py" "$ROOT/branding.env" >/dev/null || die "fix br
 . "$ROOT/branding.env"
 ISO_VOLUME="$(printf '%s %s' "$OS_NAME" "$OS_VERSION" | cut -c1-32)"
 BOOTAPPEND="boot=live components quiet noeject zswap.enabled=0"
+BOOTAPPEND_FAILSAFE="boot=live components noeject memtest noapic noapm nodma nomce nolapic nomodeset nosmp nosplash vga=normal"
 
 # --- Host checks ----------------------------------------------------------
 HOST_ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
 ARCH="${ARCH:-$HOST_ARCH}"
+case "$ARCH" in
+    amd64|i386|arm64) ;;
+    *) die "--arch must be amd64, i386 or arm64 (got '$ARCH')" ;;
+esac
+LB_VERSION="$(dpkg-query -W -f '${Version}' live-build 2>/dev/null || true)"
 if [ "$DRY_RUN" = 0 ]; then
     [ "$(id -u)" -eq 0 ] || die "run as root: sudo ./build.sh $*"
     grep -qs '^ID=kali' /usr/lib/os-release /etc/os-release ||
-        warn "this is not Kali Linux. Kali's scripts need Kali's live-build; ./build-in-container.sh is the easy way."
-    for cmd in git lb dpkg-query apt-cache; do
-        command -v "$cmd" >/dev/null || die "missing '$cmd' (apt install git live-build cdebootstrap)"
+        warn "this is not Kali Linux. The build needs Kali's live-build; ./build-in-container.sh is the easy way."
+    for cmd in lb debootstrap dpkg-query apt-cache; do
+        command -v "$cmd" >/dev/null || die "missing '$cmd' (apt install live-build debootstrap)"
     done
-fi
-command -v git >/dev/null || die "git is required"
-
-# --- Kali's build scripts -----------------------------------------------------
-if [ -z "$KALI_LIVE" ]; then
-    KALI_LIVE="$WORK/kali-live"
-    if [ ! -d "$KALI_LIVE/.git" ]; then
-        log "Downloading Kali's build scripts (kali-live)"
-        mkdir -p "$WORK"
-        git clone --depth 1 "$KALI_LIVE_URL" "$KALI_LIVE"
-    elif [ "$UPDATE" = 1 ]; then
-        log "Updating kali-live"
-        git -C "$KALI_LIVE" fetch --depth 1 origin
-        git -C "$KALI_LIVE" reset --hard FETCH_HEAD
+    case "$LB_VERSION" in
+        *kali*) ;;
+        *) warn "live-build ${LB_VERSION:-(unknown version)} is not Kali's build of it; if the build fails, use ./build-in-container.sh" ;;
+    esac
+    if [ "$HOST_ARCH" != "$ARCH" ]; then
+        case "$HOST_ARCH/$ARCH" in
+            amd64/i386|i386/amd64) ;;
+            *) die "can't build an $ARCH image on this $HOST_ARCH machine" ;;
+        esac
     fi
 fi
-if [ -n "$KALI_LIVE_REF" ]; then
-    log "Checking out kali-live $KALI_LIVE_REF"
-    git -C "$KALI_LIVE" fetch --depth 1 origin "$KALI_LIVE_REF"
-    git -C "$KALI_LIVE" checkout --detach FETCH_HEAD
-fi
-[ -x "$KALI_LIVE/build.sh" ] && [ -f "$KALI_LIVE/auto/config" ] && [ -d "$KALI_LIVE/kali-config/common" ] ||
-    die "$KALI_LIVE does not look like a kali-live checkout"
-# Our variant relies on auto/config copying kali-config/variant-<name>
-# over kali-config/common. Stop early if Kali ever changes that.
-# shellcheck disable=SC2016  # the $ is literal: we look for the text "$variant"
-grep -q 'kali-config/variant-\$variant' "$KALI_LIVE/auto/config" ||
-    die "kali-live's layout changed (auto/config no longer copies kali-config/variant-<name>). Use --kali-live-ref to pin an older commit."
-KALI_COMMIT="$(git -C "$KALI_LIVE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
-# --- Our variant ---------------------------------------------------------------
-VARIANT_DIR="$KALI_LIVE/kali-config/variant-$OS_ID"
-log "Preparing variant '$OS_ID' (tools: $TOOLS${TOOL_PACKAGES:+, $TOOL_PACKAGES})"
-rm -rf "$VARIANT_DIR"
-mkdir -p "$VARIANT_DIR"
-cp -a "$ROOT/variant/." "$VARIANT_DIR/"
+# --- Configuration ------------------------------------------------------------------
+log "Preparing the configuration (tools: $TOOLS${TOOL_PACKAGES:+: $TOOL_PACKAGES})"
+rm -rf "$CONFIG"
+mkdir -p "$CONFIG"
+cp -a "$ROOT/variant/." "$CONFIG/"
+if [ "$INSTALLER" = 1 ]; then
+    cp -a "$ROOT/installer/." "$CONFIG/"
+fi
 
 # If the kit went through Windows (zip, web upload, Git with autocrlf), it
 # may have lost Linux line endings, executable bits or the `wr` symlink.
 # Repair the copy that goes into the image.
 while IFS= read -r -d '' file; do
     sed -i 's/\r$//' "$file"
-done < <(grep -rlIZ $'\r' "$VARIANT_DIR" || true)
+done < <(grep -rlIZ $'\r' "$CONFIG" || true)
 while IFS= read -r -d '' file; do
     [ "$(head -c 2 "$file")" = "#!" ] && chmod 755 "$file"
-done < <(find "$VARIANT_DIR" -type f -print0)
-wr="$VARIANT_DIR/includes.chroot/usr/local/bin/wr"
+done < <(find "$CONFIG" -type f -print0)
+wr="$CONFIG/includes.chroot/usr/local/bin/wr"
 if [ ! -L "$wr" ]; then
     rm -f "$wr"
     ln -s wraith-run "$wr"
@@ -168,14 +166,15 @@ fi
     echo "## Tool selection, written by build.sh from --tools / --with-defensive."
     echo "## Kali's metapackages: https://www.kali.org/tools/kali-meta/"
     for pkg in $TOOL_PACKAGES; do echo "$pkg"; done
-} >"$VARIANT_DIR/package-lists/wraith-tools.list.chroot"
+} >"$CONFIG/package-lists/wraith-tools.list.chroot"
 
 OUR_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unversioned)"
-mkdir -p "$VARIANT_DIR/includes.chroot/etc/wraith"
-cat >"$VARIANT_DIR/includes.chroot/etc/wraith/build.conf" <<EOF
+mkdir -p "$CONFIG/includes.chroot/etc/wraith"
+cat >"$CONFIG/includes.chroot/etc/wraith/build.conf" <<EOF
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%MZ)"
 BUILD_COMMIT="$OUR_COMMIT"
-BUILD_KALI_LIVE_COMMIT="$KALI_COMMIT"
+BUILD_LIVE_BUILD="${LB_VERSION:-unknown}"
+BUILD_MIRROR="$MIRROR"
 BUILD_ARCH="$ARCH"
 BUILD_TOOLS="$TOOLS"
 BUILD_DEFENSIVE="$DEFENSIVE"
@@ -184,68 +183,151 @@ BUILD_SLIM="$SLIM"
 DEBRAND_STRICT="$DEBRAND"
 EOF
 
-python3 "$ROOT/tools/render.py" --env "$ROOT/branding.env" "$VARIANT_DIR"
-python3 "$ROOT/tools/make-art.py" --env "$ROOT/branding.env" --out "$VARIANT_DIR" >/dev/null
+python3 "$ROOT/tools/render.py" --env "$ROOT/branding.env" "$CONFIG"
+python3 "$ROOT/tools/make-art.py" --env "$ROOT/branding.env" --out "$CONFIG" >/dev/null
+
+# live-build settings: the same as Kali's official live images, with our
+# name, boot options and installer choice.
+lb_config=(
+    noauto
+    -a "$ARCH"
+    --distribution "$DIST"
+    --debian-installer-distribution "$DIST"
+    --archive-areas "main contrib non-free non-free-firmware"
+    --debootstrap-options "--keyring=/usr/share/keyrings/kali-archive-keyring.gpg"
+    --keyring-packages kali-archive-keyring
+    --mirror-bootstrap "$MIRROR"
+    --mirror-debian-installer "$MIRROR"
+    --mirror-binary "$PUBLIC_MIRROR"
+    --apt-indices false
+    --updates false
+    --backports false
+    --security false
+    --source false
+    --firmware-chroot true
+    --linux-packages linux-image
+    --memtest memtest86+
+    --win32-loader false
+    --iso-application "$OS_NAME"
+    --iso-publisher "$OS_NAME"
+    --iso-volume "$ISO_VOLUME"
+    --bootappend-live "$BOOTAPPEND"
+    --bootappend-live-failsafe "$BOOTAPPEND_FAILSAFE"
+)
+case "$ARCH" in
+    i386) lb_config+=(--linux-flavours 686-pae) ;;
+    arm64) lb_config+=(--bootloaders grub-efi --uefi-secure-boot disable) ;;
+esac
+if [ "$INSTALLER" = 1 ]; then
+    lb_config+=(--debian-installer live --debian-installer-gui false
+                --firmware-binary true --bootappend-install "net.ifnames=0")
+else
+    lb_config+=(--debian-installer none --firmware-binary false)
+fi
 
 if [ "$DRY_RUN" = 1 ]; then
-    log "Dry run: the variant is ready in $VARIANT_DIR"
-    echo "To build: cd $KALI_LIVE && sudo ./build.sh --variant $OS_ID --verbose -- \\"
-    echo "    --iso-application '$OS_NAME' --iso-publisher '$OS_NAME' --iso-volume '$ISO_VOLUME' \\"
-    echo "    --bootappend-live '$BOOTAPPEND'$([ "$INSTALLER" = 1 ] || echo " --debian-installer none")"
+    log "Dry run: the configuration is ready in $CONFIG"
+    echo "To build it by hand (as root):"
+    printf '  mkdir -p %q && cd %q && rm -rf config && cp -a %q config\n' "$LIVE" "$LIVE" "$CONFIG"
+    printf '  lb config'
+    printf ' %q' "${lb_config[@]}"
+    printf '\n  lb build\n'
     exit 0
 fi
 
 if [ "$SKIP_PREFLIGHT" = 0 ]; then
     log "Checking that all packages exist"
-    "$ROOT/tools/preflight.sh" --arch "$ARCH" "$VARIANT_DIR/package-lists"
+    "$ROOT/tools/preflight.sh" --arch "$ARCH" "$CONFIG/package-lists"
+fi
+
+# Stop early if the mirror doesn't answer
+fetch() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 3 "$1"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -O- "$1"
+    else
+        return 2
+    fi
+}
+release="$(fetch "$MIRROR/dists/$DIST/Release" | awk '/^Codename:/ { print $2; exit }')" || true
+[ -n "$release" ] || die "can't read $MIRROR/dists/$DIST/Release. Check the internet connection, or pick another mirror with --mirror URL."
+[ "$release" = "$DIST" ] || warn "$MIRROR calls $DIST '$release'"
+
+# live-build looks up installer details by release name in debian-cd's
+# data, which doesn't know Kali's: treat it like Debian unstable (as
+# Kali's own build scripts do).
+lb_data="${LIVE_BUILD:-/usr/share/live/build}/data/debian-cd"
+if [ -d "$lb_data" ] && [ ! -e "$lb_data/$DIST" ]; then
+    ln -sf sid "$lb_data/$DIST"
 fi
 
 # --- Build ------------------------------------------------------------------------
-cd "$KALI_LIVE"
-if [ -n "$MIRROR" ]; then
-    echo "$MIRROR" >.mirror
+NAME="$OS_ID-$OS_VERSION-live-$ARCH"
+ISO_NAME="live-image-$ARCH.hybrid.iso"
+mkdir -p "$LIVE" "$OUT"
+LOG="$OUT/$NAME.log"
+: >"$LOG"
+give_back() {
+    # Hand the results back to the user who started a container build
+    if [ -n "${HOST_UID:-}" ] && [ "$HOST_UID" != 0 ]; then
+        chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$OUT" 2>/dev/null || true
+    fi
+}
+
+# Run a live-build command with its output in the log. Without --verbose,
+# only live-build's progress and error lines are shown.
+run_lb() {
+    local status
+    if [ "$VERBOSE" = 1 ]; then
+        "$@" 2>&1 | tee -a "$LOG"
+        status=${PIPESTATUS[0]}
+    else
+        "$@" 2>&1 | tee -a "$LOG" | { grep --line-buffered -E '^(P|E): ' || true; }
+        status=${PIPESTATUS[0]}
+    fi
+    return "$status"
+}
+failed() {
+    if [ "$VERBOSE" = 0 ]; then
+        echo "--- last lines of $LOG ---" >&2
+        tail -n 60 "$LOG" >&2
+    fi
+    give_back
+    die "$1 Full log: $LOG"
+}
+
+cd "$LIVE"
+if [ -e .build ] || [ -d chroot ]; then
+    # Like "lb clean --purge" without throwing away the downloaded
+    # packages, so rebuilds only download what changed. The base system
+    # (cache/bootstrap) and the configuration are always made fresh.
+    log "Cleaning the previous build (keeping downloaded packages)"
+    run_lb lb clean || failed "cleaning the previous build failed."
 fi
-kali_args=(--variant "$OS_ID" --arch "$ARCH")
-[ "$VERBOSE" = 1 ] && kali_args+=(--verbose)
-lb_args=(
-    --iso-application "$OS_NAME"
-    --iso-publisher "$OS_NAME"
-    --iso-volume "$ISO_VOLUME"
-    --bootappend-live "$BOOTAPPEND"
-)
-[ "$INSTALLER" = 1 ] || lb_args+=(--debian-installer none)
-
-IMAGE="$(./build.sh "${kali_args[@]}" --get-image-path)"
-
-# Kali's build.sh normally runs "lb clean --purge", which also throws away
-# every downloaded package. Clean the build tree ourselves instead and keep
-# the package cache, so rebuilds download only what changed. The base
-# system (cache/bootstrap) and the generated config/ are always rebuilt.
-log "Cleaning the previous build (keeping downloaded packages)"
-lb clean >/dev/null 2>&1 || true
 rm -rf config cache/bootstrap
-kali_args+=(--no-clean)
+cp -a "$CONFIG" config
+log "Configuring live-build $LB_VERSION ($DIST, $ARCH, mirror $MIRROR)"
+run_lb lb config "${lb_config[@]}" || failed "lb config failed."
 
-log "Building (this takes a while: 30-90 minutes, 20-60 GB of disk, depending on --tools)"
-if ! ./build.sh "${kali_args[@]}" -- "${lb_args[@]}"; then
-    die "the build failed. Log: $KALI_LIVE/build.log (or images/*.log)"
-fi
+log "Building (this takes a while: 30-90 minutes, 15-60 GB of disk, depending on --tools)"
+run_lb lb build || failed "the build failed."
+[ -e "$ISO_NAME" ] || failed "live-build finished without making $ISO_NAME."
 
 # --- Collect results -----------------------------------------------------------------
-mkdir -p "$OUT"
-NAME="$OS_ID-$OS_VERSION-live-$ARCH"
-mv -f "images/$IMAGE" "$OUT/$NAME.iso"
-[ -e "images/${IMAGE%.*}.log" ] && mv -f "images/${IMAGE%.*}.log" "$OUT/$NAME.log"
+mv -f "$ISO_NAME" "$OUT/$NAME.iso"
+[ -e "live-image-$ARCH.packages" ] && cp "live-image-$ARCH.packages" "$OUT/$NAME.packages.txt"
 for report in build-report.txt branding-audit.txt; do
     if [ -e "chroot/usr/local/share/wraith/$report" ]; then
         cp "chroot/usr/local/share/wraith/$report" "$OUT/$NAME.$report"
     fi
 done
 (cd "$OUT" && sha256sum "$NAME.iso" >"$NAME.iso.sha256")
-# Hand the results back to the user who started a container build
-if [ -n "${HOST_UID:-}" ] && [ "$HOST_UID" != 0 ]; then
-    chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$OUT"
-fi
+
+# The chroot and binary trees take many GB; the package cache stays
+log "Freeing disk space (keeping downloaded packages)"
+run_lb lb clean || warn "lb clean failed; the build tree is still in $LIVE"
+give_back
 
 log "Done: $OUT/$NAME.iso ($(du -h "$OUT/$NAME.iso" | cut -f1))"
 [ -e "$OUT/$NAME.build-report.txt" ] && echo "Build report: $OUT/$NAME.build-report.txt"

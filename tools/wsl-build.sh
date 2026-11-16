@@ -117,7 +117,7 @@ fi
 log "Installing the build tools (needs your Kali password)"
 sudo apt-get update
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    live-build cdebootstrap debootstrap git python3 ca-certificates \
+    live-build cdebootstrap debootstrap git python3 ca-certificates curl wget \
     xorriso squashfs-tools mtools dosfstools
 
 # --- Disk space (WSL's disk lives on drive C:) ---------------------------------------

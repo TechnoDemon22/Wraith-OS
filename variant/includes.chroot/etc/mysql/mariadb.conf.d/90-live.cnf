@@ -1,0 +1,5 @@
+# {{OS_NAME}} live system: the root file system is an overlay, which does
+# not support the O_DIRECT writes MariaDB uses by default. Flush with fsync
+# instead, so the database starts. (Same fix as Kali's live images.)
+[mysqld]
+innodb_flush_method = fsync

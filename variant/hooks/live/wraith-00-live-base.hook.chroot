@@ -1,0 +1,32 @@
+#!/bin/sh
+# {{OS_NAME}} build hook: live system basics. Runs first; the same fixes
+# Kali applies to its own live images.
+set -eu
+
+# live-config runs the scripts in /lib/live/config at boot. On a system
+# without a merged /usr, move ours there from /usr/lib/live/config.
+if [ ! -L /lib ] && [ -d /lib/live/config ] && [ -d /usr/lib/live/config ]; then
+    for script in /usr/lib/live/config/*; do
+        [ -e "$script" ] && mv "$script" /lib/live/config/
+    done
+fi
+
+# Put cryptsetup in the initramfs, so "encrypted USB persistence" in the
+# boot menu can unlock a LUKS persistence partition. wraith-85-finish
+# rebuilds the initramfs at the end.
+conf=/etc/cryptsetup-initramfs/conf-hook
+if [ -e "$conf" ]; then
+    if grep -q '^#\{0,1\}CRYPTSETUP=' "$conf"; then
+        sed -i 's/^#\{0,1\}CRYPTSETUP=.*/CRYPTSETUP=y/' "$conf"
+    else
+        echo "CRYPTSETUP=y" >>"$conf"
+    fi
+fi
+
+# Hold the kernel packages. A live system boots the kernel on the ISO, so
+# upgrading the installed one only fills RAM. The installer (--installer)
+# releases the hold on installed systems.
+dpkg-query -W -f '${db:Status-Status} ${binary:Package}\n' \
+        'linux-image-*' 'linux-headers-*' 'linux-kbuild-*' 2>/dev/null |
+    sed -n 's/^installed //p' |
+    xargs -r apt-mark hold

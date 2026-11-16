@@ -1,0 +1,24 @@
+#!/bin/sh
+# {{OS_NAME}}: finish setting up a system installed from the live image.
+# Every user with a home folder gets what the live user has: zsh as the
+# login shell (unless "nozsh" is on the kernel command line) and the
+# groups for captures, serial devices, logs and VM shared folders.
+set -u
+
+nozsh=0
+grep -qw nozsh /proc/cmdline 2>/dev/null && nozsh=1
+addgroup --system kaboxer >/dev/null 2>&1 || true
+addgroup --system wireshark >/dev/null 2>&1 || true
+
+for home in /home/*; do
+    user=$(basename "$home")
+    getent passwd "$user" >/dev/null || continue
+    if [ "$nozsh" = 0 ] && [ -x /usr/bin/zsh ]; then
+        chsh --shell /usr/bin/zsh "$user"
+    fi
+    for grp in adm dialout kaboxer vboxsf wireshark netdev plugdev bluetooth; do
+        if getent group "$grp" >/dev/null; then
+            usermod -a -G "$grp" "$user"
+        fi
+    done
+done

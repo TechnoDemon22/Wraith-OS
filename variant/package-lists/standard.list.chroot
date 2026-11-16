@@ -1,0 +1,4 @@
+## {{OS_NAME}}: Debian's "standard" utilities (less, man, file, lsof,
+## bash-completion, ...), selected the same way as Kali's live images:
+## live-build expands the line below to every package of priority standard.
+! Packages Priority standard

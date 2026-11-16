@@ -1,4 +1,4 @@
-# Build tree (kali-live checkout, live-build chroot, caches) and results
+# Build tree (configuration, live-build chroot, caches) and results
 /.work/
 /images/
 __pycache__/

@@ -25,7 +25,7 @@ fi
 
 missing=()
 checked=0
-for list in "$dir"/*.list.chroot; do
+for list in "$dir"/*.list.chroot "$dir"/*.list.binary; do
     [ -e "$list" ] || continue
     list_name=$(basename "$list")
     active=1
@@ -56,7 +56,7 @@ done
 if [ "${#missing[@]}" -gt 0 ]; then
     echo "preflight: these packages are not available for $arch:" >&2
     printf '  %s\n' "${missing[@]}" >&2
-    echo "Remove or rename them in variant/package-lists/, then build again." >&2
+    echo "Remove or rename them in variant/package-lists/ (or installer/package-lists/), then build again." >&2
     exit 1
 fi
 echo "preflight: all $checked packages are available for $arch"

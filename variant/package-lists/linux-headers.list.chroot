@@ -1,0 +1,13 @@
+## {{OS_NAME}}: kernel headers, so DKMS drivers (for example out-of-tree
+## Wi-Fi drivers for monitor mode) can be built on the live system.
+## Same selection as Kali's live images.
+
+#if ARCHITECTURES i386
+linux-headers-686-pae
+#endif
+#if ARCHITECTURES amd64
+linux-headers-amd64
+#endif
+#if ARCHITECTURES arm64
+linux-headers-arm64
+#endif

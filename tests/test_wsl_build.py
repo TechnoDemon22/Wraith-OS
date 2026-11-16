@@ -130,7 +130,7 @@ class WslBuildTests(unittest.TestCase):
 
     def test_second_run_updates_vm_and_keeps_downloads(self):
         self.assertEqual(self.run_script().returncode, 0)
-        cache = self.root / "home/wraith-os/.work/kali-live/cache"
+        cache = self.root / "home/wraith-os/.work/live/cache"
         cache.mkdir(parents=True)
         (cache / "kept.deb").write_text("x")
         self.log.write_text("")

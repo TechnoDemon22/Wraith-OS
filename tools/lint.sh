@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Static checks for the build kit, run by CI and before every build you push.
 #
-# variant/ is rendered into a temporary copy first, so every check sees the
-# files exactly as they will go into the image.
+# variant/ and installer/ are rendered into a temporary copy first, so every
+# check sees the files exactly as they will go into the image.
 #
 # Needs: python3, shellcheck, xmllint (libxml2-utils), systemd-analyze (optional)
 set -euo pipefail
@@ -18,14 +18,17 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; failures=$((failures + 1)); }
 step "branding.env and token rendering"
 python3 "$ROOT/tools/branding.py" "$ROOT/branding.env" || fail "branding.env"
 cp -a "$ROOT/variant" "$tmp/variant"
-python3 "$ROOT/tools/render.py" --env "$ROOT/branding.env" "$tmp/variant" || fail "render"
+cp -a "$ROOT/installer" "$tmp/installer"
+python3 "$ROOT/tools/render.py" --env "$ROOT/branding.env" "$tmp/variant" || fail "render variant"
+python3 "$ROOT/tools/render.py" --env "$ROOT/branding.env" "$tmp/installer" || fail "render installer"
 V="$tmp/variant"
+I="$tmp/installer"
 C="$V/includes.chroot"
 
 step "shell scripts (shellcheck)"
 mapfile -t shell_files < <(
     {
-        find "$V" -type f -print0
+        find "$V" "$I" -type f -print0
         printf '%s\0' "$ROOT/build.sh" "$ROOT/build-in-container.sh" "$ROOT"/tools/*.sh
     } | xargs -0 grep -lE '^#!(/usr/bin/env (ba|da)?sh|/bin/(ba|da)?sh)' | sort
 )
@@ -128,31 +131,43 @@ if command -v systemd-tmpfiles >/dev/null 2>&1; then
 fi
 
 step "package lists"
-python3 - "$V/package-lists" <<'PY' || fail "package lists"
+python3 - "$V/package-lists" "$I/package-lists" <<'PY' || fail "package lists"
 import pathlib, re, sys
-seen = {}
+seen = {}  # packages installed into the image (.list.chroot): no duplicates
+count = 0
 bad = False
-for path in sorted(pathlib.Path(sys.argv[1]).glob("*.list.chroot")):
-    for number, line in enumerate(path.read_text().splitlines(), 1):
-        line = line.split(" #")[0].strip()
-        if not line or line.startswith(("#", "!")):
-            continue
-        for pkg in line.split():
-            if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", pkg):
-                print(f"{path.name}:{number}: odd package name {pkg!r}"); bad = True
-            if pkg in seen:
-                print(f"{path.name}:{number}: {pkg} already listed in {seen[pkg]}"); bad = True
-            seen[pkg] = path.name
-print(f"  {len(seen)} packages, no duplicates" if not bad else "")
+for directory in sys.argv[1:]:
+    for path in sorted(pathlib.Path(directory).glob("*.list*")):
+        if not path.name.endswith((".list.chroot", ".list.binary")):
+            print(f"{path.name}: live-build only reads *.list.chroot and *.list.binary"); bad = True
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            line = line.split(" #")[0].strip()
+            if not line or line.startswith(("#", "!")):
+                continue
+            for pkg in line.split():
+                count += 1
+                if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", pkg):
+                    print(f"{path.name}:{number}: odd package name {pkg!r}"); bad = True
+                if path.name.endswith(".list.chroot"):
+                    if pkg in seen:
+                        print(f"{path.name}:{number}: {pkg} already listed in {seen[pkg]}"); bad = True
+                    seen[pkg] = path.name
+print(f"  {count} packages, no duplicates" if not bad else "")
 sys.exit(1 if bad else 0)
 PY
 
-step "files that replace Kali's defaults"
+step "live-build configuration that build.sh relies on"
+# build.sh runs live-build with only our files (no Kali defaults behind
+# them): base hooks and package lists, live user setup, boot menus.
 for rel in \
+    package-lists/standard.list.chroot \
+    package-lists/linux-headers.list.chroot \
     package-lists/hardware-support.list.chroot \
     package-lists/virtualization.list.chroot \
-    includes.chroot/etc/live/config.conf.d/kali.conf \
-    includes.chroot/usr/lib/live/config/0031-kali-user-setup \
+    hooks/live/wraith-00-live-base.hook.chroot \
+    hooks/live/wraith-85-finish.hook.chroot \
+    includes.chroot/etc/live/config.conf.d/wraith.conf \
+    includes.chroot/usr/lib/live/config/0031-wraith-user-setup \
     bootloaders/grub-pc/grub.cfg \
     bootloaders/grub-pc/config.cfg \
     bootloaders/grub-pc/theme.cfg \
@@ -160,9 +175,18 @@ for rel in \
     bootloaders/syslinux_common/live.cfg.in \
     bootloaders/syslinux_common/menu.cfg \
     includes.binary/isolinux/stdmenu.cfg; do
-    if [ -e "$V/$rel" ]; then echo "  ok $rel"; else fail "missing override $rel"; fi
+    if [ -e "$V/$rel" ]; then echo "  ok $rel"; else fail "missing $rel"; fi
 done
-if grep -rIl --exclude='*.png' -e 'kali\.org/prst' -e 'Kali Linux live menu' -e 'username=kali' "$V" ; then
+for rel in package-lists/installer.list.binary includes.installer/preseed.cfg; do
+    if [ -e "$I/$rel" ]; then echo "  ok installer/$rel"; else fail "missing installer/$rel"; fi
+done
+for hook in "$V"/hooks/live/*; do
+    case "$hook" in
+        *.hook.chroot|*.hook.binary) ;;
+        *) fail "hook names must end in .hook.chroot or .hook.binary: ${hook#"$tmp/"}" ;;
+    esac
+done
+if grep -rIl --exclude='*.png' -e 'kali\.org/prst' -e 'Kali Linux live menu' -e 'username=kali' "$V" "$I"; then
     fail "Kali branding text left in the files above"
 fi
 

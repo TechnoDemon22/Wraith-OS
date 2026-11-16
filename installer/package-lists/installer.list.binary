@@ -1,0 +1,26 @@
+## {{OS_NAME}} installer (./build.sh --installer only): packages the
+## installer adds to the installed system from the ISO, beyond what the
+## live system already contains.
+
+# eatmydata speeds up the installation (see preseed.cfg)
+eatmydata
+
+# Used by the installer's own setup steps
+locales
+pciutils
+usbutils
+eject
+tasksel
+
+# Boot loader for UEFI systems
+#if ARCHITECTURES i386
+grub-efi
+grub-efi-ia32
+#endif
+#if ARCHITECTURES amd64
+grub-efi
+grub-efi-amd64
+#endif
+#if ARCHITECTURES arm64
+grub-efi-arm64
+#endif

@@ -1,0 +1,12 @@
+#!/bin/sh
+# {{OS_NAME}} build hook: rebuild the initramfs and the file-name index
+# once the other hooks have changed the system.
+set -eu
+
+# Picks up the cryptsetup setting from wraith-00-live-base
+update-initramfs -u
+
+# "locate" works right away in the live session
+if command -v updatedb >/dev/null 2>&1; then
+    updatedb
+fi

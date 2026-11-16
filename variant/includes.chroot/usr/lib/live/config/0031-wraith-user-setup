@@ -1,8 +1,6 @@
 #!/bin/sh
-# {{OS_NAME}} live-config hook: finish setting up the live user.
-#
-# Same file name as Kali's 0031-kali-user-setup on purpose, so it replaces
-# it: Kali's version is hard-wired to a user called "kali".
+# {{OS_NAME}} live-config hook: finish setting up the live user. Runs at
+# boot right after live-config's own user setup (0030-user-setup).
 
 set -u
 

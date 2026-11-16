@@ -4,8 +4,9 @@ A light, live Linux for security work. It boots from USB or a VM. It uses
 Kali's tool packages with a much lighter desktop and a performance layer
 built to stay responsive on small machines.
 
-- **Kali's tools, Kali's updates.** Built on Kali Rolling with Kali's
-  official build scripts. Pick how many tools go in with `--tools`.
+- **Kali's tools, Kali's updates.** Built from Kali Rolling's packages
+  with live-build, the tool Kali makes its own ISOs with, and the same
+  settings. Pick how many tools go in with `--tools`.
 - **Wayland desktop instead of Xfce + Xorg.** It uses labwc (an
   Openbox-style compositor), a foot terminal server, the fuzzel launcher
   and the waybar panel. Xwayland starts only when an X11 app needs it.
@@ -90,7 +91,7 @@ automatically use `--debrand-strict` (see
 ### Option D: on Kali Linux
 
 ```bash
-sudo apt install -y git live-build cdebootstrap python3
+sudo apt install -y git live-build debootstrap cdebootstrap python3 curl wget
 sudo ./build.sh --tools default
 ```
 
@@ -104,10 +105,11 @@ sudo ./build.sh --tools default
 | `--tools large` / `everything` | Bigger Kali selections. `everything` is very large. |
 | `--with-defensive` | Adds Kali Purple's defensive sets (identify, protect, detect, respond, recover) |
 | `--slim` | Drops translations and docs for a smaller ISO |
-| `--installer` | Adds Kali's text installer (Kali-branded, see below) |
+| `--installer` | Adds the Debian/Kali text installer (Kali-branded, see below) |
 | `--debrand-strict` | Deletes Kali logo and theme images. Do this before sharing ISOs. |
 | `--dry-run` | Prepares everything without building, to see what would go in |
-| `--update` / `--kali-live-ref REF` | Updates or pins Kali's build scripts |
+| `--mirror URL` | Downloads packages from another Kali mirror |
+| `--verbose` | Shows all of live-build's output (it is always saved in `images/*.log`) |
 
 Run `./build.sh --help` for the full list.
 
@@ -158,26 +160,29 @@ does, why, and how to check or undo it.
 
 ```
 branding.env            name, version, live user, colours (edit this)
-build.sh                builds on Kali: overlays our variant on kali-live
+build.sh                builds on Kali: runs live-build with our configuration
 build-in-container.sh   same, inside a Kali container (WSL2, any Linux, CI)
-variant/                the live-build variant copied into kali-live
-  package-lists/        what gets installed (+ overrides of Kali's lists)
+variant/                the live-build configuration (becomes config/)
+  package-lists/        what gets installed
   hooks/live/           scripts run inside the image during the build
   includes.chroot/      files copied into the image (/etc, /usr/local)
   bootloaders/, includes.binary/   boot menus (rebranded)
+installer/              extra configuration for --installer
 tools/                  render.py (branding), make-art.py (splash and
                         wallpaper), preflight.sh, lint.sh, Containerfile
 tests/                  unit tests (python3 -m unittest discover -s tests)
 docs/                   performance notes, customizing, roadmap
 ```
 
-How a build works: `build.sh` downloads Kali's
-[kali-live](https://gitlab.com/kalilinux/build-scripts/kali-live) scripts and
-copies `variant/` in as `kali-config/variant-wraith`. It fills in the
-branding, draws the boot splash, checks every package exists, then runs
-Kali's own `build.sh --variant wraith`. Files in the variant with the same
-path as Kali's defaults replace them: the live user setup, package lists
-and boot menus.
+How a build works: `build.sh` copies `variant/` (plus `installer/` with
+`--installer`) to `.work/config`, fills in the branding, draws the boot
+splash and checks that every package exists. Then it runs
+[live-build](https://live-team.pages.debian.net/live-manual/) itself in
+`.work/live`: `lb config` with the same settings as Kali's official live
+images (Kali Rolling, Kali's keyring and mirrors, firmware, kernel headers)
+and our name and boot options, then `lb build`. It doesn't use Kali's
+wrapper scripts, so changes to those can't break the build. The full log
+is saved next to the ISO.
 
 ## Before you share an ISO publicly
 

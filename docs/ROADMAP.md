@@ -2,7 +2,7 @@
 
 ## v0.1: first build kit (this version)
 
-- [x] Build on Kali's official live-build scripts, as a variant
+- [x] Build with live-build from Kali Rolling, with Kali's live image settings
 - [x] Container build for WSL2 / any Linux / CI
 - [x] Branding from one file; rebranded boot menus, splash, wallpaper, os-release
 - [x] labwc desktop: panel, launcher, terminal server, notifications, lock, screenshots

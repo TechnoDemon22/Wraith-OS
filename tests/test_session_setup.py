@@ -64,7 +64,7 @@ class GreetdTests(unittest.TestCase):
         script = (self.variant / "includes.chroot/usr/lib/live/config/1190-wraith-session").read_text()
         conf_d = self.tmp / "live/config.conf.d"
         conf_d.mkdir(parents=True, exist_ok=True)
-        (conf_d / "kali.conf").write_text('LIVE_USERNAME="root"\n')
+        (conf_d / "wraith.conf").write_text('LIVE_USERNAME="root"\n')
         (self.tmp / "cmdline").write_text(cmdline + "\n")
         script = (script.replace("/etc/greetd/config.toml", str(self.tmp / "config.toml"))
                         .replace("/etc/live/config.conf.d/", str(conf_d) + "/")

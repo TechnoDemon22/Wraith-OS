@@ -1,0 +1,5 @@
+#!/bin/sh
+# {{OS_NAME}} installer: run /wraith-finish-install inside the installed system
+cp /wraith-finish-install /target/wraith-finish-install
+in-target /wraith-finish-install || true
+rm -f /target/wraith-finish-install

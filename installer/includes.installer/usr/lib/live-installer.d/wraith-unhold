@@ -1,0 +1,6 @@
+#!/bin/sh
+# {{OS_NAME}} installer: the live image holds the kernel packages (build
+# hook wraith-00-live-base). Release them, so the installed system gets
+# kernel updates.
+set -e
+in-target sh -c 'apt-mark showhold | xargs -r apt-mark unhold'

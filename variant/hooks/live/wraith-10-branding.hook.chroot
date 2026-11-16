@@ -1,8 +1,8 @@
 #!/bin/sh
 # {{OS_NAME}} build hook: system identity, plus an audit of Kali branding.
 #
-# Runs inside the image while it is being built (after Kali's own hooks,
-# since hooks run in name order and "wraith-" sorts after "kali-").
+# Runs inside the image while it is being built, after wraith-00-live-base
+# (hooks run in name order).
 set -eu
 
 DEBRAND_STRICT=0
