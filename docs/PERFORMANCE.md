@@ -28,7 +28,7 @@ Check: `systemctl list-units --type=service --state=running`, `wraith-mem`.
 | Multi-generational LRU on | `etc/tmpfiles.d/wraith-mm.conf` | Better choices about what to evict under memory pressure. |
 | Transparent huge pages: `madvise` | same | No hidden memory bloat from forced 2 MiB pages. |
 | KSM on | same | Deduplicates identical pages of VMs. Idle when no VM runs. |
-| earlyoom, with notifications | `etc/systemd/system/earlyoom.service.d/10-wraith.conf` | When memory is nearly gone, it kills the biggest offender (browser tabs and Java apps first) instead of letting the desktop freeze for minutes. The compositor, panel, terminal server and system daemons are never picked. |
+| earlyoom, with notifications | `etc/systemd/system/earlyoom.service.d/10-wraith.conf`, `usr/local/bin/wraith-oom-notify` | When memory is nearly gone, it kills the biggest offender (browser tabs and Java apps first) instead of letting the desktop freeze for minutes. The compositor, panel, terminal server and system daemons are never picked. |
 | Live sessions log to RAM, capped | `wraith-tune` + `etc/systemd/journald.conf.d/` | Logs can't slowly fill the RAM-backed live overlay. |
 
 Check: `wraith-tune --status` (zram ratio), `zramctl`, `cat /sys/kernel/mm/lru_gen/enabled`,

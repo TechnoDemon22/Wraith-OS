@@ -16,7 +16,7 @@ mako --config "$mako_conf" >/dev/null 2>&1 &
 foot --server >/dev/null 2>&1 &
 
 # Password prompts for admin actions (GTK 3, so it runs natively on
-# Wayland without starting Xwayland), and out-of-memory notifications
+# Wayland without starting Xwayland)
 for agent in /usr/libexec/polkit-mate-authentication-agent-1 \
     /usr/lib/mate-polkit/polkit-mate-authentication-agent-1; do
     if [ -x "$agent" ]; then
@@ -24,7 +24,8 @@ for agent in /usr/libexec/polkit-mate-authentication-agent-1 \
         break
     fi
 done
-systembus-notify >/dev/null 2>&1 &
+# A notification when the out-of-memory guard has to stop a program
+wraith-oom-notify >/dev/null 2>&1 &
 
 # Lock after 10 idle minutes and before suspend
 swayidle -w timeout 600 wraith-lock before-sleep wraith-lock >/dev/null 2>&1 &

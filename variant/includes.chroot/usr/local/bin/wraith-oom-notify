@@ -1,0 +1,22 @@
+#!/bin/sh
+# Desktop notification when earlyoom has to stop a program to free memory.
+#
+# Started by the session autostart. Reads earlyoom's messages from the
+# system journal (members of the adm group, like the live user, may read
+# it), so it needs no extra service.
+
+command -v journalctl >/dev/null 2>&1 || exit 0
+command -v notify-send >/dev/null 2>&1 || exit 0
+
+journalctl --follow --lines=0 --output=cat --unit=earlyoom.service 2>/dev/null |
+    while IFS= read -r line; do
+        case "$line" in
+            "sending SIG"*)
+                # e.g.: sending SIGTERM to process 4242 uid 1000 "java": oom_score 812, VmRSS 2100 MiB
+                name=$(printf '%s\n' "$line" | sed -n 's/^[^"]*"\([^"]*\)".*/\1/p')
+                notify-send -a "Low memory" -u critical \
+                    "Memory was full: stopped ${name:-a program}" \
+                    "It was using the most memory. Everything else keeps running."
+                ;;
+        esac
+    done
