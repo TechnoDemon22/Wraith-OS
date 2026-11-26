@@ -144,7 +144,7 @@ def list_disks(devices, mount_table):
         print("Persistence: off, this session starts fresh at every boot")
     usable, other = [], []
     for disk in devices:
-        if disk.get("type") != "disk" or disk["name"].startswith(("/dev/zram", "/dev/loop")):
+        if disk.get("type") != "disk" or disk["name"].startswith(("/dev/zram", "/dev/loop", "/dev/fd", "/dev/ram")):
             continue
         model = " ".join(filter(None, [(disk.get("model") or "").strip(),
                                        "(USB)" if (disk.get("tran") or "") == "usb" else ""]))

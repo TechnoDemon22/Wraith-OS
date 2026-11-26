@@ -326,6 +326,7 @@ def live_session(iso, outdir, shots, brand):
         desktop_ok = bool(re.search(r"\blabwc\b", procs) and re.search(r"\bwaybar\b", procs))
         shots.append(boot.vm.screenshot("4-live-desktop"))
         run("wraith-persist (list)", "wraith-persist")
+        boot.sudo("sudo finds /usr/local/bin", "sh -c 'echo $PATH; command -v wraith-persist'")
         boot.sudo("wraith-persist /dev/vda", "wraith-persist /dev/vda --yes; echo exit=$?", timeout=300)
     finally:
         boot.stop()

@@ -23,6 +23,13 @@ if [ -e "$conf" ]; then
     fi
 fi
 
+# sudo only reads drop-ins that nobody else can write, and a syntax error
+# there would lock everyone out of sudo: check it now, at build time.
+if [ -f /etc/sudoers.d/wraith ]; then
+    chmod 0440 /etc/sudoers.d/wraith
+    visudo -c -q -f /etc/sudoers.d/wraith
+fi
+
 # Hold the kernel packages. A live system boots the kernel on the ISO, so
 # upgrading the installed one only fills RAM. The installer (--installer)
 # releases the hold on installed systems.

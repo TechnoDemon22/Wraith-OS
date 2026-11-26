@@ -191,12 +191,14 @@ class PersistTests(unittest.TestCase):
         self.devices.append(disk("/dev/sdb", model="SanDisk", tran="usb", pttype="dos",
                                  children=[part("/dev/sdb1", fstype="vfat")]))
         self.devices.append(disk("/dev/zram0", model=None))
+        self.devices.append(disk("/dev/fd0", size=4096, model=None))
         code, out, _err = self.main()
         self.assertEqual(code, 0)
         self.assertIn("Persistence: off", out)
         self.assertRegex(out, r"/dev/sda .*VBOX HARDDISK\s+empty")
         self.assertRegex(out, r"/dev/sdb .*SanDisk \(USB\)\s+has data \(needs --wipe\)")
         self.assertNotIn("zram", out)
+        self.assertNotIn("fd0", out)
         self.assertNotIn("sr0", out)
 
         self.mount_table["/run/live/persistence/sda1"] = "/dev/sda1"
