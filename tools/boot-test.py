@@ -6,14 +6,18 @@
 2. UEFI boot (if OVMF is installed): screenshot of the GRUB menu.
 3. Live boot with a serial console: logs in as the live user and prints
    the system state (failed units, desktop processes, memory, warnings),
-   then takes a screenshot of the desktop.
+   then takes a screenshot of the desktop and runs wraith-persist on an
+   empty virtual disk.
+4. Persistence: two more boots with "persistence" check that a file saved
+   in the first one is still there in the second.
 
 Screenshots are saved as PNG files in OUTDIR and also printed to stdout,
 base64-encoded between "=====BEGIN name=====" and "=====END name=====" lines,
 so they can be read back from a CI log.
 
 usage: boot-test.py ISO OUTDIR
-Exit status: 0 if the live desktop (labwc and waybar) came up, 1 if not.
+Exit status: 0 if the live desktop (labwc and waybar) came up and
+persistence works, 1 if not.
 Needs qemu-system-x86_64 and xorriso; uses KVM when /dev/kvm is usable.
 """
 
@@ -235,23 +239,29 @@ def uefi_boot(iso, outdir, shots, _brand):
         vm.stop()
 
 
-def live_session(iso, outdir, shots, brand):
-    extract_kernel(iso, outdir)
-    append = ("boot=live components noeject zswap.enabled=0 "
-              "console=tty0 console=ttyS0,115200")
-    vm = Qemu("live", outdir, ["-cdrom", str(iso), "-kernel", str(outdir / "vmlinuz"),
-                               "-initrd", str(outdir / "initrd.img"), "-append", append], serial=True)
-    serial = Serial(vm.serial_path, outdir / "serial.log")
-    desktop_ok = False
-    try:
+class LiveBoot:
+    """Boot the live kernel with a serial console, log in, run commands."""
+
+    def __init__(self, name, iso, outdir, brand, extra_append="", disk=None):
+        append = ("boot=live components noeject zswap.enabled=0 "
+                  "console=tty0 console=ttyS0,115200 " + extra_append).strip()
+        args = ["-cdrom", str(iso), "-kernel", str(outdir / "vmlinuz"),
+                "-initrd", str(outdir / "initrd.img"), "-append", append]
+        if disk:
+            args += ["-drive", f"file={disk},if=virtio,format=qcow2"]
+        self.name, self.brand = name, brand
+        self.vm = Qemu(name, outdir, args, serial=True)
+        self.serial = Serial(self.vm.serial_path, outdir / f"{name}.serial.log")
+
+    def login(self):
+        serial = self.serial
         if not serial.expect(r"\S+ login: ", 400):
-            say("no login prompt on the serial console; last output:")
+            say(f"{self.name}: no login prompt on the serial console; last output:")
             print(serial.text[-6000:])
-            shots.append(vm.screenshot("4-live-no-login"))
             return False
-        serial.send(brand.get("LIVE_USER", "wraith") + "\r")
+        serial.send(self.brand.get("LIVE_USER", "wraith") + "\r")
         serial.expect(r"[Pp]assword: ", 30)
-        serial.send(brand.get("LIVE_PASSWORD", "wraith") + "\r")
+        serial.send(self.brand.get("LIVE_PASSWORD", "wraith") + "\r")
         serial.wait(8)
         if "(q)" in serial.text[serial.pos:]:
             serial.send("q\r")  # zsh's first-run menu
@@ -260,26 +270,48 @@ def live_session(iso, outdir, shots, brand):
         serial.wait(2)
         serial.send("stty -echo; export PS1='' TERM=dumb SYSTEMD_PAGER= PAGER=cat COLUMNS=160; echo READY-$((40+2))\r")
         if not serial.expect(r"READY-42", 60):
-            say("could not get a shell on the serial console; last output:")
+            say(f"{self.name}: could not get a shell on the serial console; last output:")
             print(serial.text[-4000:])
             return False
+        return True
 
-        def run(title, command, timeout=200):
-            marker = f"DONE{int(time.time() * 1000) % 100000}"
-            start = serial.pos
-            serial.send(f"{command} 2>&1; echo {marker}-$((1+1))\r")
-            match = serial.expect(re.escape(marker) + r"-2", timeout)
-            output = serial.text[start:match.start() if match else len(serial.text)].strip("\n")
-            print(f"\n----- {title} -----\n{output}", flush=True)
-            return output
+    def run(self, title, command, timeout=200):
+        serial = self.serial
+        marker = f"DONE{int(time.time() * 1000) % 100000}"
+        start = serial.pos
+        serial.send(f"{command} 2>&1; echo {marker}-$((1+1))\r")
+        match = serial.expect(re.escape(marker) + r"-2", timeout)
+        output = serial.text[start:match.start() if match else len(serial.text)].strip("\n")
+        print(f"\n----- {self.name}: {title} -----\n{output}", flush=True)
+        return output
 
+    def sudo(self, title, command, timeout=200):
+        password = self.brand.get("LIVE_PASSWORD", "wraith")
+        return self.run(title, f"echo '{password}' | sudo -S -p '' {command}", timeout)
+
+    def stop(self):
+        self.vm.stop()
+
+
+def live_session(iso, outdir, shots, brand):
+    """Boot 1: the desktop, diagnostics, then wraith-persist on an empty disk."""
+    extract_kernel(iso, outdir)
+    disk = outdir / "persistence.qcow2"
+    disk.unlink(missing_ok=True)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(disk), "4G"], check=True)
+    boot = LiveBoot("live", iso, outdir, brand, disk=disk)
+    desktop_ok = False
+    try:
+        if not boot.login():
+            shots.append(boot.vm.screenshot("4-live-no-login"))
+            return False
+        run = boot.run
         run("boot finished", "timeout 180 systemctl is-system-running --wait")
-        serial.wait(30)  # let the desktop settle before measuring
-        run("system", "uname -r; grep PRETTY_NAME /etc/os-release; ls -l /etc/os-release /usr/lib/os-release; "
-                      "dpkg -S /etc/os-release /usr/lib/os-release; systemd-detect-virt; locale | head -n 3")
+        boot.serial.wait(30)  # let the desktop settle before measuring
+        run("system", "uname -r; grep PRETTY_NAME /etc/os-release; systemd-detect-virt; locale | head -n 3")
         run("failed units", "systemctl --failed --no-legend --plain")
         run("sessions", "loginctl list-sessions --no-legend")
-        procs = run("desktop processes", "pgrep -a -u \"$(id -u)\" 'labwc|waybar|swaybg|mako|foot|swayidle|Xwayland'")
+        procs = run("desktop processes", "pgrep -a -u \"$(id -u)\" 'labwc|waybar|swaybg|mako|foot|swayidle|Xwayland|VBoxClient'")
         run("memory", "free -m; echo; cat /proc/swaps; echo; zramctl; echo; "
                       "grep -E '^(MemTotal|MemAvailable|AnonPages|Shmem|Slab|SUnreclaim|KernelStack|PageTables|"
                       "VmallocUsed|Percpu|Mapped|Cached):' /proc/meminfo")
@@ -287,15 +319,52 @@ def live_session(iso, outdir, shots, brand):
         run("wraith-mem", "wraith-mem")
         run("wraith-tune", "wraith-tune --status")
         run("boot time", "systemd-analyze; systemd-analyze blame | head -n 15")
-        run("renderer", "tr '\\0' '\\n' </proc/$(pgrep -x -u \"$(id -u)\" labwc)/environ | grep -E '^(WLR_|LANG)'")
         run("labwc log", "journalctl -b -t labwc --no-pager | tail -n 60")
-        run("greetd log", "journalctl -b -u greetd --no-pager | tail -n 30")
         run("warnings and errors", "journalctl -b -p warning --no-pager -o short-monotonic | tail -n 120")
+        run("tools", "for t in ghidra gdb r2 volatility vol vol3 steghide binwalk cyberchef jq; do "
+                     "printf '%-10s %s\\n' \"$t\" \"$(command -v $t || echo -)\"; done")
         desktop_ok = bool(re.search(r"\blabwc\b", procs) and re.search(r"\bwaybar\b", procs))
-        shots.append(vm.screenshot("4-live-desktop"))
+        shots.append(boot.vm.screenshot("4-live-desktop"))
+        run("wraith-persist (list)", "wraith-persist")
+        boot.sudo("wraith-persist /dev/vda", "wraith-persist /dev/vda --yes; echo exit=$?", timeout=300)
     finally:
-        vm.stop()
+        boot.stop()
     return desktop_ok
+
+
+def persistence_check(iso, outdir, shots, brand):
+    """Boots 2 and 3 with "persistence": a file saved in boot 2 must be there in boot 3."""
+    disk = outdir / "persistence.qcow2"
+    if not disk.exists():
+        say("no persistence disk from the live boot, skipping the persistence check")
+        return False
+    marker = f"wraith-{int(time.time())}"
+    boot = LiveBoot("persist-1", iso, outdir, brand, extra_append="persistence", disk=disk)
+    try:
+        if not boot.login():
+            return False
+        status = boot.run("status", "timeout 180 systemctl is-system-running --wait; wraith-persist --list | head -n 1")
+        boot.run("mounts", "findmnt -rno TARGET,SOURCE,FSTYPE | grep -E ' (/dev/vd|overlay)|/run/live' | cut -c1-200")
+        boot.run("save a file", f"echo {marker} >~/persist-marker && sync && cat ~/persist-marker")
+        boot.sudo("on the disk", "sh -c 'ls -la /run/live/persistence/*/; cat /run/live/persistence/*/persistence.conf'")
+    finally:
+        boot.stop()
+    if "Persistence: ON" not in status:
+        say("wraith-persist did NOT see persistence as active on the first boot with it")
+    boot = LiveBoot("persist-2", iso, outdir, brand, extra_append="persistence", disk=disk)
+    try:
+        if not boot.login():
+            return False
+        kept = boot.run("file from the previous boot", "cat ~/persist-marker")
+        boot.run("failed units", "timeout 180 systemctl is-system-running --wait; systemctl --failed --no-legend --plain")
+        procs = boot.run("desktop processes", "pgrep -a -u \"$(id -u)\" 'labwc|waybar'")
+        shots.append(boot.vm.screenshot("5-persistence-desktop"))
+    finally:
+        boot.stop()
+    survived = marker in kept
+    say(f"persistence: a saved file {'survived' if survived else 'did NOT survive'} a reboot; "
+        f"desktop {'up' if 'waybar' in procs else 'NOT up'} on the persistent system")
+    return survived and "waybar" in procs and "Persistence: ON" in status
 
 
 def main():
@@ -307,20 +376,21 @@ def main():
     brand = branding()
     shots = []
     ok = False
-    for step in (bios_boot, uefi_boot, live_session):
+    results = {}
+    for step in (bios_boot, uefi_boot, live_session, persistence_check):
         try:
-            result = step(iso, outdir, shots, brand)
+            results[step.__name__] = step(iso, outdir, shots, brand)
         except Exception as err:  # keep going: the other boots still tell us something
             say(f"{step.__name__} failed: {err!r}")
             for log in sorted(outdir.glob("*.qemu.log")):
                 print(f"--- {log.name} ---\n{log.read_text(errors='replace')[-3000:]}")
-            continue
-        if step is live_session:
-            ok = result
+    ok = bool(results.get("live_session"))
+    persistence_ok = bool(results.get("persistence_check"))
     for png in shots:
         print_png(png)
     say("desktop came up" if ok else "desktop did NOT come up")
-    return 0 if ok else 1
+    say("persistence works" if persistence_ok else "persistence did NOT work")
+    return 0 if ok and persistence_ok else 1
 
 
 if __name__ == "__main__":

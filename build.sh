@@ -40,6 +40,9 @@ Tools
                          none        only Kali's core system
                          headless    Kali's command-line tools
                          default     Kali's standard desktop selection
+                         ctf         default + Kali's forensics, reverse-engineering
+                                     and crypto/stego sets, plus a few analysis
+                                     tools (for CTF competitions)
                          large       Kali's large selection
                          everything  every tool Kali packages (very big)
   --with-defensive     add Kali Purple's defensive tool sets
@@ -90,10 +93,17 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+# OPTIONAL_PACKAGES are left out (with a warning) if Kali doesn't have them
+OPTIONAL_PACKAGES=""
 case "$TOOLS" in
     none|core) TOOL_PACKAGES="" ;;
     headless|default|large|everything) TOOL_PACKAGES="kali-linux-$TOOLS" ;;
-    *) die "--tools must be one of: none headless default large everything" ;;
+    ctf)
+        TOOL_PACKAGES="kali-linux-default kali-tools-forensics kali-tools-reverse-engineering kali-tools-crypto-stego"
+        # Decompiler, data-decoding workbench, memory forensics, maths for
+        # crypto challenges, JSON on the command line
+        OPTIONAL_PACKAGES="ghidra cyberchef volatility3 python3-gmpy2 python3-sympy jq" ;;
+    *) die "--tools must be one of: none headless default ctf large everything" ;;
 esac
 if [ "$DEFENSIVE" = 1 ]; then
     TOOL_PACKAGES="$TOOL_PACKAGES kali-tools-identify kali-tools-protect kali-tools-detect kali-tools-respond kali-tools-recover"
@@ -167,6 +177,13 @@ fi
     echo "## Kali's metapackages: https://www.kali.org/tools/kali-meta/"
     for pkg in $TOOL_PACKAGES; do echo "$pkg"; done
 } >"$CONFIG/package-lists/wraith-tools.list.chroot"
+if [ -n "$OPTIONAL_PACKAGES" ]; then
+    {
+        echo "## Extra tools for --tools $TOOLS. The preflight check leaves out any"
+        echo "## that Kali doesn't have (any *-optional.list.chroot works this way)."
+        for pkg in $OPTIONAL_PACKAGES; do echo "$pkg"; done
+    } >"$CONFIG/package-lists/wraith-tools-optional.list.chroot"
+fi
 
 OUR_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unversioned)"
 mkdir -p "$CONFIG/includes.chroot/etc/wraith"

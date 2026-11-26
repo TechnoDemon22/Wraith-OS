@@ -49,3 +49,10 @@ def rendered_variant() -> Path:
         check=True,
     )
     return target / "variant"
+
+
+def write_exec(path: Path, text: str) -> Path:
+    """Write an executable script (fake commands for tests)."""
+    path.write_text(text)
+    path.chmod(0o755)
+    return path

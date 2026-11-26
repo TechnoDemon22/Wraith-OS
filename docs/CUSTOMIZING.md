@@ -13,7 +13,12 @@ search-and-replace across `variant/`, `tools/` and `tests/`.
 ## Which tools are installed
 
 - `--tools none|headless|default|large|everything` picks Kali's
-  tool collection (`kali-linux-<tier>`).
+  tool collection (`kali-linux-<tier>`). `--tools ctf` is `default` plus
+  Kali's forensics, reverse-engineering and crypto/stego sets and a few
+  optional extras (see `build.sh`).
+- A list whose name ends in `-optional.list.chroot` holds nice-to-have
+  packages: the preflight check leaves out any that Kali doesn't have,
+  instead of stopping the build.
 - `--with-defensive` adds Kali Purple's defensive sets.
 - For individual packages, add a list file such as
   `variant/package-lists/my-extras.list.chroot`, one package per line. Lines

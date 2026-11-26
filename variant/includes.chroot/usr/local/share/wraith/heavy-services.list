@@ -50,6 +50,8 @@ gvmd.service	Greenbone vulnerability manager
 ospd-openvas.service	OpenVAS scanner daemon
 notus-scanner.service	Greenbone Notus scanner
 greenbone-security-assistant.service	Greenbone web interface
+inetsim.service	INetSim fake internet services (malware analysis)
+xplico.service	Xplico network forensics web interface
 cups.service	Printing
 cups.socket	Printing (on-demand socket)
 cups.path	Printing (on-demand path)

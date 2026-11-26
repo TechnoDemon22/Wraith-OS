@@ -11,7 +11,7 @@ if [ ! -L /lib ] && [ -d /lib/live/config ] && [ -d /usr/lib/live/config ]; then
     done
 fi
 
-# Put cryptsetup in the initramfs, so "encrypted USB persistence" in the
+# Put cryptsetup in the initramfs, so "encrypted persistence" in the
 # boot menu can unlock a LUKS persistence partition. wraith-85-finish
 # rebuilds the initramfs at the end.
 conf=/etc/cryptsetup-initramfs/conf-hook

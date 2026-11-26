@@ -79,6 +79,19 @@ class BuildDryRunTests(unittest.TestCase):
             "kali-linux-large", "kali-tools-identify", "kali-tools-protect",
             "kali-tools-detect", "kali-tools-respond", "kali-tools-recover"])
 
+    def test_ctf_tools(self):
+        self.lb_config("--tools", "ctf")
+        self.assertEqual(self.tool_packages(), [
+            "kali-linux-default", "kali-tools-forensics",
+            "kali-tools-reverse-engineering", "kali-tools-crypto-stego"])
+        optional = (self.config / "package-lists/wraith-tools-optional.list.chroot").read_text().split()
+        self.assertIn("ghidra", optional)
+        self.assertIn("volatility3", optional)
+
+        # Other tool sets have no optional list
+        self.lb_config("--tools", "default")
+        self.assertFalse((self.config / "package-lists/wraith-tools-optional.list.chroot").exists())
+
     def test_installer(self):
         args = self.lb_config("--installer", "--mirror", "http://mirror.example/kali/")
         self.assertEqual(self.option(args, "--debian-installer"), "live")

@@ -4,6 +4,9 @@
 # container). Catches typos and renamed packages in seconds instead of
 # failing half an hour into a build.
 #
+# Lists named *-optional.list.chroot hold nice-to-have packages: missing
+# ones are removed from the list with a warning instead of failing.
+#
 # usage: preflight.sh [--arch ARCH] PACKAGE_LIST_DIR
 set -euo pipefail
 
@@ -18,16 +21,20 @@ if [ "$(id -u)" -eq 0 ]; then
     # Kali Rolling changes daily: check against today's package lists
     apt-get update -qq || echo "preflight: apt-get update failed, using cached lists" >&2
 fi
-if ! compgen -G "/var/lib/apt/lists/*_Packages*" >/dev/null; then
+if ! compgen -G "${APT_LISTS:-/var/lib/apt/lists}/*_Packages*" >/dev/null; then
     echo "preflight: no APT package lists (run apt-get update); skipping the check" >&2
     exit 0
 fi
 
 missing=()
+dropped=()
 checked=0
 for list in "$dir"/*.list.chroot "$dir"/*.list.binary; do
     [ -e "$list" ] || continue
     list_name=$(basename "$list")
+    optional=0
+    case "$list_name" in *-optional.list.*) optional=1 ;; esac
+    unavailable=()
     active=1
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%%[[:space:]]#*}"
@@ -47,11 +54,25 @@ for list in "$dir"/*.list.chroot "$dir"/*.list.binary; do
         for pkg in $line; do
             checked=$((checked + 1))
             if ! apt-cache show --no-all-versions "$pkg" >/dev/null 2>&1; then
-                missing+=("$pkg ($list_name)")
+                if [ "$optional" = 1 ]; then
+                    unavailable+=("$pkg")
+                else
+                    missing+=("$pkg ($list_name)")
+                fi
             fi
         done
     done <"$list"
+    if [ "${#unavailable[@]}" -gt 0 ]; then
+        # One package per line in optional lists: drop the missing ones
+        kept=$(grep -vxF -f <(printf '%s\n' "${unavailable[@]}") "$list" || true)
+        printf '%s\n' "$kept" >"$list"
+        dropped+=("${unavailable[@]}")
+    fi
 done
+
+if [ "${#dropped[@]}" -gt 0 ]; then
+    echo "preflight: WARNING: left out optional packages Kali doesn't have for $arch: ${dropped[*]}" >&2
+fi
 
 if [ "${#missing[@]}" -gt 0 ]; then
     echo "preflight: these packages are not available for $arch:" >&2
@@ -59,4 +80,4 @@ if [ "${#missing[@]}" -gt 0 ]; then
     echo "Remove or rename them in variant/package-lists/ (or installer/package-lists/), then build again." >&2
     exit 1
 fi
-echo "preflight: all $checked packages are available for $arch"
+echo "preflight: all $((checked - ${#dropped[@]})) packages are available for $arch"

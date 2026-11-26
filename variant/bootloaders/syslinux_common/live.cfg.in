@@ -24,13 +24,13 @@ label live-forensic
         append @APPEND_LIVE@ noswap noautomount systemd.zram=0
 
 label live-persistence
-        menu label Live system with ^USB persistence
+        menu label Live system with ^persistence (saved storage)
         linux @LINUX@
         initrd @INITRD@
         append @APPEND_LIVE@ persistence
 
 label live-encrypted-persistence
-        menu label Live system with USB ^Encrypted persistence
+        menu label Live system with ^encrypted persistence
         linux @LINUX@
         initrd @INITRD@
         append @APPEND_LIVE@ persistent=cryptsetup persistence-encryption=luks persistence

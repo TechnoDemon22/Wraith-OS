@@ -27,5 +27,8 @@ done
 # A notification when the out-of-memory guard has to stop a program
 wraith-oom-notify >/dev/null 2>&1 &
 
+# VirtualBox only: shared clipboard with the host computer
+wraith-vbox-clipboard >/dev/null 2>&1 &
+
 # Lock after 10 idle minutes and before suspend
 swayidle -w timeout 600 wraith-lock before-sleep wraith-lock >/dev/null 2>&1 &

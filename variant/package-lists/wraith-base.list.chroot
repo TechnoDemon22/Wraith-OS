@@ -10,7 +10,7 @@ kali-menu
 zsh
 sudo
 network-manager
-# Unlocks "encrypted USB persistence" (boot menu) from the initramfs
+# Unlocks "encrypted persistence" (boot menu) from the initramfs
 cryptsetup-initramfs
 dbus-user-session
 xdg-utils

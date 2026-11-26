@@ -55,6 +55,9 @@ ${join_note}
 2. Settings > Display: graphics controller VMSVGA, 128 MB video memory (3D acceleration not needed).
 3. Settings > Storage: click the empty optical drive and choose \`${iso}\`.
 4. Start the VM and press Enter at the boot menu. The desktop logs in by itself (user \`wraith\`, password \`wraith\`).
+5. Copy and paste with your computer: in the VM window, Devices > Shared Clipboard > Bidirectional (VirtualBox 7.2.10 or newer works best).
+
+**Keep your files between boots:** shut the VM down, add a virtual hard disk (Settings > Storage > SATA > Add hard disk > Create, 30 GB, dynamically allocated), start the VM and run \`sudo wraith-persist /dev/sda\`. Then choose "Live system with persistence" in the boot menu every time.
 Check the download: \`sha256sum -c ${iso}.sha256\` (Linux/WSL) or \`Get-FileHash ${iso}\` (PowerShell).
 EOF
 )

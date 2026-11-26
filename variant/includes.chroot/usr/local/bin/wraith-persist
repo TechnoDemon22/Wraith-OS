@@ -1,0 +1,282 @@
+#!/usr/bin/python3
+"""wraith-persist: saved storage ("persistence") for the live system.
+
+The live system starts fresh at every boot. This turns a whole disk, such
+as a VirtualBox virtual disk or a spare USB stick, into persistence: when
+you boot with "Live system with persistence" in the boot menu, everything
+you change, save or install is kept on that disk.
+
+  wraith-persist                   show usable disks and whether persistence is on
+  sudo wraith-persist DISK         set up DISK (erases it), e.g. /dev/sda
+  sudo wraith-persist DISK --encrypt
+                                   same, protected by a passphrase (LUKS);
+                                   boot with "...encrypted persistence"
+
+Options: --wipe allows erasing a disk that has partitions or data on it,
+--yes skips the question before erasing, --key-file FILE reads the
+passphrase from FILE (for scripts).
+
+In VirtualBox: shut the VM down, add a disk (Settings > Storage > SATA
+controller > Add hard disk > Create, 30 GB, dynamically allocated), start
+the VM and run: sudo wraith-persist /dev/sda
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+LABEL = "persistence"
+MAPPER = "wraith-persistence"
+LINUX_FS_TYPE = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"  # GPT "Linux filesystem"
+MIN_SIZE = 1 << 30
+LIVE_MEDIUM = "/run/live/medium"
+PERSISTENCE_MOUNTS = "/run/live/persistence/"
+CONF_TEXT = "/ union\n"  # keep everything: the whole root file system
+
+
+class Refused(Exception):
+    """A disk can't (or shouldn't) be used; the message says why."""
+
+
+def run(cmd, **kwargs):
+    return subprocess.run(cmd, check=True, **kwargs)
+
+
+def output(cmd):
+    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+
+
+def block_devices():
+    data = json.loads(output(["lsblk", "--json", "--bytes", "--paths", "--output",
+                              "NAME,TYPE,SIZE,MODEL,TRAN,RM,FSTYPE,PTTYPE,LABEL,MOUNTPOINT"]))
+    return data.get("blockdevices", [])
+
+
+def mounts():
+    """{mount point: source device} from /proc/mounts."""
+    table = {}
+    with open("/proc/mounts", encoding="utf-8") as f:
+        for line in f:
+            fields = line.split()
+            if len(fields) >= 2:
+                table[fields[1].replace("\\040", " ")] = fields[0]
+    return table
+
+
+def tree(device):
+    """The device and everything below it (partitions, LUKS, LVM)."""
+    yield device
+    for child in device.get("children") or []:
+        yield from tree(child)
+
+
+def size_text(size):
+    size = float(size or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1000 or unit == "TB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1000
+    return ""
+
+
+def flag(value):
+    return value in (True, 1, "1", "true")
+
+
+def active_persistence(mount_table):
+    return sorted(src for target, src in mount_table.items() if target.startswith(PERSISTENCE_MOUNTS))
+
+
+def problem(disk, mount_table):
+    """(short, detailed) reason why DISK can't be used, or None if it can."""
+    name = disk["name"]
+    if disk.get("type") == "rom":
+        return "CD/DVD drive", f"{name} is a CD/DVD drive. Use a hard disk or USB stick."
+    if disk.get("type") != "disk" or name.startswith(("/dev/zram", "/dev/loop")):
+        return "not a disk", f"{name} is not a whole disk. Give the disk itself, for example /dev/sda."
+    nodes = list(tree(disk))
+    names = {node["name"] for node in nodes}
+    live_source = mount_table.get(LIVE_MEDIUM)
+    if live_source and live_source in names:
+        return ("holds the running live system",
+                f"{name} holds the running live system. Persistence on the stick you booted from "
+                "isn't supported yet: use a second disk or USB stick.")
+    in_use = sorted({node["name"] for node in nodes if node.get("mountpoint")}
+                    | {src for src in active_persistence(mount_table) if src in names})
+    if in_use:
+        return ("in use", f"{name} is in use ({', '.join(in_use)} mounted). "
+                          "Unmount it first, or pick another disk.")
+    if int(disk.get("size") or 0) < MIN_SIZE:
+        return ("too small", f"{name} is too small ({size_text(disk.get('size'))}): "
+                             "use at least 1 GB, better 20 GB or more.")
+    return None
+
+
+def has_data(disk):
+    return len(list(tree(disk))) > 1 or bool(disk.get("fstype") or disk.get("pttype"))
+
+
+def check_disk(disk, mount_table, wipe):
+    """Raise Refused if DISK can't or shouldn't be erased."""
+    reason = problem(disk, mount_table)
+    if reason:
+        raise Refused(reason[1])
+    if has_data(disk) and not wipe:
+        raise Refused(f"{disk['name']} already has partitions or data on it. If you're sure it can be "
+                      f"erased, add --wipe: sudo wraith-persist {disk['name']} --wipe")
+
+
+def describe(disk):
+    if any(node.get("label") == LABEL for node in tree(disk)):
+        return "already set up as persistence"
+    return "has data (needs --wipe)" if has_data(disk) else "empty"
+
+
+def list_disks(devices, mount_table):
+    active = active_persistence(mount_table)
+    if active:
+        print(f"Persistence: ON, changes are saved on {', '.join(active)}")
+    else:
+        print("Persistence: off, this session starts fresh at every boot")
+    usable, other = [], []
+    for disk in devices:
+        if disk.get("type") != "disk" or disk["name"].startswith(("/dev/zram", "/dev/loop")):
+            continue
+        model = " ".join(filter(None, [(disk.get("model") or "").strip(),
+                                       "(USB)" if (disk.get("tran") or "") == "usb" else ""]))
+        line = f"  {disk['name']:<13}{size_text(disk.get('size')):>9}  {model[:24]:<24}"
+        reason = problem(disk, mount_table)
+        if reason:
+            other.append(f"{line}  {reason[0]}")
+        else:
+            usable.append(f"{line}  {describe(disk)}")
+    print("\nDisks you can use:")
+    print("\n".join(usable) if usable else "  none. In VirtualBox, add a virtual hard disk first (see --help).")
+    if other:
+        print("\nNot usable:")
+        print("\n".join(other))
+    if usable:
+        print("\nSet one up with: sudo wraith-persist /dev/NAME")
+
+
+def wait_for_partition(disk_name, timeout=15):
+    deadline = time.time() + timeout
+    while True:
+        for disk in block_devices():
+            if disk["name"] == disk_name:
+                parts = [c["name"] for c in disk.get("children") or [] if c.get("type") == "part"]
+                if parts:
+                    return parts[0]
+        if time.time() > deadline:
+            raise Refused(f"the new partition on {disk_name} didn't appear")
+        time.sleep(0.5)
+
+
+def write_config(device):
+    mountpoint = tempfile.mkdtemp(prefix="wraith-persist-")
+    run(["mount", device, mountpoint])
+    try:
+        with open(os.path.join(mountpoint, "persistence.conf"), "w", encoding="utf-8") as f:
+            f.write(CONF_TEXT)
+    finally:
+        run(["umount", mountpoint])
+        try:
+            os.rmdir(mountpoint)
+        except OSError:
+            pass
+
+
+def set_up(disk, encrypt=False, key_file=None):
+    name = disk["name"]
+    print(f"Erasing {name} ...")
+    for node in reversed(list(tree(disk))[1:]):
+        run(["wipefs", "--all", "--quiet", node["name"]])
+    run(["wipefs", "--all", "--quiet", name])
+    script = f'label: gpt\n\ntype={LINUX_FS_TYPE}, name="{LABEL}"\n'
+    run(["sfdisk", "--quiet", name], input=script, text=True)
+    try:
+        run(["udevadm", "settle"])
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    partition = wait_for_partition(name)
+    device = partition
+    key = ["--key-file", key_file] if key_file else []
+    if encrypt:
+        print(f"Encrypting {partition}. Choose a passphrase you'll type at every boot:")
+        run(["cryptsetup", "luksFormat", "--batch-mode", "--verify-passphrase", *key, partition])
+        run(["cryptsetup", "open", *key, partition, MAPPER])
+        device = f"/dev/mapper/{MAPPER}"
+    try:
+        print("Creating the file system ...")
+        run(["mkfs.ext4", "-q", "-F", "-L", LABEL, device])
+        write_config(device)
+    finally:
+        if encrypt:
+            run(["cryptsetup", "close", MAPPER])
+    entry = "Live system with encrypted persistence" if encrypt else "Live system with persistence"
+    print(f"\nDone: {name} is now saved storage for the live system.\n"
+          f"Restart, and choose \"{entry}\" in the boot menu. From then on your files,\n"
+          "settings and installed tools are kept. The plain \"Live system\" entry still\n"
+          "starts fresh, and doesn't touch the disk.")
+
+
+def confirm(disk, assume_yes):
+    if assume_yes:
+        return
+    if not sys.stdin.isatty():
+        raise Refused("this erases the disk, so it asks first; run it in a terminal, or add --yes")
+    short = os.path.basename(disk["name"])
+    model = (disk.get("model") or "").strip()
+    print(f"This ERASES everything on {disk['name']} ({size_text(disk.get('size'))}{', ' + model if model else ''}).")
+    answer = input(f"Type {short} to continue, or just press Enter to cancel: ").strip()
+    if answer != short:
+        raise Refused("cancelled, nothing was changed")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="wraith-persist", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=__doc__.split("\n\n", 1)[1])
+    parser.add_argument("disk", nargs="?", help="whole disk to set up, e.g. /dev/sda")
+    parser.add_argument("--list", action="store_true", help="show usable disks (the default)")
+    parser.add_argument("--encrypt", action="store_true", help="protect it with a passphrase (LUKS)")
+    parser.add_argument("--wipe", action="store_true", help="allow erasing a disk that has data")
+    parser.add_argument("--yes", action="store_true", help="don't ask before erasing")
+    parser.add_argument("--key-file", help="with --encrypt: passphrase file (for scripts)")
+    args = parser.parse_args(argv)
+
+    if args.list or not args.disk:
+        list_disks(block_devices(), mounts())
+        return 0
+    if os.geteuid() != 0:
+        print(f"wraith-persist: run it as root: sudo wraith-persist {' '.join(argv or sys.argv[1:])}", file=sys.stderr)
+        return 1
+    if args.key_file and not args.encrypt:
+        print("wraith-persist: --key-file only goes with --encrypt", file=sys.stderr)
+        return 1
+    target = os.path.realpath(args.disk if args.disk.startswith("/") else f"/dev/{args.disk}")
+    try:
+        disk = next((d for d in block_devices() if d["name"] == target), None)
+        if disk is None:
+            partition_of = next((d["name"] for d in block_devices() for n in tree(d) if n["name"] == target), None)
+            if partition_of:
+                raise Refused(f"{target} is a partition. Give the whole disk, {partition_of}; it gets erased.")
+            raise Refused(f"there is no disk called {target}. Run wraith-persist to see the disks.")
+        check_disk(disk, mounts(), args.wipe)
+        confirm(disk, args.yes)
+        set_up(disk, encrypt=args.encrypt, key_file=args.key_file)
+    except Refused as reason:
+        print(f"wraith-persist: {reason}", file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as err:
+        print(f"wraith-persist: {' '.join(map(str, err.cmd))} failed (exit {err.returncode})", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

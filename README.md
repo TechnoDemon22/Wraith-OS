@@ -102,6 +102,7 @@ sudo ./build.sh --tools default
 | `--tools none` | Kali's core system only, with no tool collection. Fastest test build. |
 | `--tools headless` | Kali's command-line tools |
 | `--tools default` | Kali's standard selection (what the Kali ISO ships) |
+| `--tools ctf` | For CTF competitions: `default` plus Kali's forensics, reverse-engineering and crypto/stego sets, Ghidra, CyberChef and Volatility 3 |
 | `--tools large` / `everything` | Bigger Kali selections. `everything` is very large. |
 | `--with-defensive` | Adds Kali Purple's defensive sets (identify, protect, detect, respond, recover) |
 | `--slim` | Drops translations and docs for a smaller ISO |
@@ -123,10 +124,33 @@ Run `./build.sh --help` for the full list.
      (3D acceleration isn't needed).
   3. Settings > Storage: click the empty optical drive and choose the ISO.
   4. Start the VM and press Enter at the boot menu.
+  5. Optional: copy and paste with your computer. In the VM window, turn
+     on Devices > Shared Clipboard > Bidirectional (VirtualBox 7.2.10 or
+     newer works best). Shared folders marked "Auto-mount" appear under
+     `/media/sf_<name>`.
 - **QEMU:** `qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -cdrom images/wraith-0.1-live-amd64.iso`
 - **USB:** write the ISO in DD mode (Rufus) or with `sudo dd if=… of=/dev/sdX bs=4M status=progress`.
 - **Login:** the live session logs in automatically. User `wraith`,
   password `wraith`. Change these in `branding.env`.
+
+### Keep your files between boots (persistence)
+
+A live system starts fresh at every boot, and keeps new files in RAM.
+`wraith-persist` turns a second disk into saved storage:
+
+1. VirtualBox: shut the VM down. Settings > Storage > SATA controller >
+   Add hard disk > Create: 30 GB, dynamically allocated. (On a PC: plug in
+   a second USB stick; it gets erased.)
+2. Start the VM and run `wraith-persist` to see the disks, then
+   `sudo wraith-persist /dev/sda`.
+3. Restart and choose **Live system with persistence** in the boot menu.
+   From then on, files, settings and the tools you install stay, and
+   downloads go to the disk instead of RAM. The plain "Live system" entry
+   still starts fresh.
+
+`--encrypt` protects the disk with a passphrase; boot with "Live system
+with encrypted persistence" and type it. Persistence on the same USB stick
+you booted from isn't supported yet.
 
 ### Keys
 
@@ -152,6 +176,7 @@ categories.
 | `wr CMD` (`wraith-run`) | Run a command in its own cgroup. `--bg` lowers its CPU priority. |
 | `wraith-services` | Lists heavy services. `start/stop/enable/disable NAME` controls them. |
 | `wraith-tune --status` | Active profile, RAM and zram state. `sudo wraith-tune --set lite` changes the profile. |
+| `wraith-persist` | Shows whether persistence is on, and sets up a disk for it (see above) |
 
 ## How light is it?
 

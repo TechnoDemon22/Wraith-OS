@@ -5,7 +5,7 @@ name: ci
 #   - start this workflow by hand: Actions > ci > Run workflow, or
 #   - push a branch named build/<tools>, e.g. build/none or build/default, or
 #   - push a tag named build-<tools>-<anything>, e.g. build-none-1
-#   (<tools> is none, headless or default).
+#   (<tools> is none, headless, default or ctf).
 # The finished ISO is published as a pre-release on the Releases page.
 
 on:
@@ -19,7 +19,7 @@ on:
         description: "Kali tool set (none is the quickest)"
         type: choice
         default: none
-        options: [none, headless, default]
+        options: [none, headless, default, ctf]
 
 jobs:
   test:
@@ -70,6 +70,7 @@ jobs:
               build/none*|build-none*) tools=none ;;
               build/headless*|build-headless*) tools=headless ;;
               build/default*|build-default*) tools=default ;;
+              build/ctf*|build-ctf*) tools=ctf ;;
               *) tools=none ;;
             esac
           fi

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Copy and paste between this VM and the computer running VirtualBox.
+#
+# Runs from the desktop's autostart, and only does something inside
+# VirtualBox. It needs "Devices > Shared Clipboard > Bidirectional" on the
+# VirtualBox side (off by default), and works best with VirtualBox 7.2.10
+# or newer.
+#
+# VirtualBox's helper (VBoxClient) talks to the desktop's clipboard
+# directly on Wayland when it was built with Wayland support. Otherwise it
+# uses the X11 clipboard of Xwayland, which the desktop keeps in sync.
+
+[ "$(systemd-detect-virt 2>/dev/null)" = oracle ] || exit 0
+command -v VBoxClient >/dev/null 2>&1 || exit 0
+
+if VBoxClient --help 2>&1 | grep -q -e '--wayland'; then
+    VBoxClient --wayland && exit 0
+fi
+exec env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 VBoxClient --clipboard

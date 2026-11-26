@@ -1,11 +1,18 @@
 ## Replaces Kali's common/package-lists/virtualization.list.chroot.
 ##
-## Guest agents that work without an X server. Dropped from Kali's list:
-## virtualbox-guest-x11, open-vm-tools-desktop and spice-vdagent (X11-only
-## helpers) and xrdp (an X11 remote desktop server, i.e. a network service).
+## Guest agents. Dropped from Kali's list: open-vm-tools-desktop and
+## spice-vdagent (X11-only helpers) and xrdp (an X11 remote desktop server,
+## i.e. a network service).
+##
+## VirtualBox: virtualbox-guest-utils runs VBoxService (shared folders,
+## time sync); virtualbox-guest-x11 brings VBoxClient, which
+## wraith-vbox-clipboard starts for the shared clipboard. Both only run
+## inside VirtualBox.
 
 #if ARCHITECTURES amd64 i386
 hyperv-daemons
+virtualbox-guest-utils
+virtualbox-guest-x11
 #endif
 #if ARCHITECTURES amd64 i386 arm64
 open-vm-tools
