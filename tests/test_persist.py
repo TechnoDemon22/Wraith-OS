@@ -48,7 +48,7 @@ class Recorder:
             name = target["name"] + ("p1" if target["name"][-1].isdigit() else "1")
             target["children"] = [part(name)]
         if cmd[0] == "mount":
-            self.mountpoint = cmd[2]
+            self.mountpoint = cmd[-1]
 
     def names(self):
         return [cmd[0] if cmd[0] not in ("cryptsetup", "wipefs") else " ".join(cmd[:2]) for cmd, _ in self.commands]
@@ -82,12 +82,14 @@ class PersistTests(unittest.TestCase):
         code, out, err = self.main("/dev/sda", "--yes")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.recorder.names(),
-                         ["wipefs --all", "sfdisk", "udevadm", "mkfs.ext4", "mount", "umount"])
+                         ["wipefs --all", "sfdisk", "udevadm", "udevadm", "mkfs.ext4", "udevadm", "mount", "umount"])
         sfdisk_input = self.recorder.commands[1][1]
         self.assertIn("label: gpt", sfdisk_input)
         self.assertIn('name="persistence"', sfdisk_input)
-        mkfs = self.recorder.commands[3][0]
+        mkfs = self.recorder.commands[4][0]
         self.assertEqual(mkfs[-3:], ["-L", "persistence", "/dev/sda1"])
+        mount = self.recorder.commands[6][0]
+        self.assertEqual(mount[:4], ["mount", "-t", "ext4", "/dev/sda1"])
         conf = Path(self.recorder.mountpoint, "persistence.conf")
         self.assertEqual(conf.read_text(), "/ union\n")
         self.assertIn("Live system with persistence", out)
@@ -107,12 +109,12 @@ class PersistTests(unittest.TestCase):
             code, out, err = self.main("/dev/sda", "--yes", "--encrypt", "--key-file", key.name)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.recorder.names(),
-                         ["wipefs --all", "sfdisk", "udevadm", "cryptsetup luksFormat", "cryptsetup open",
-                          "mkfs.ext4", "mount", "umount", "cryptsetup close"])
-        luks_format = self.recorder.commands[3][0]
+                         ["wipefs --all", "sfdisk", "udevadm", "udevadm", "cryptsetup luksFormat", "cryptsetup open",
+                          "mkfs.ext4", "udevadm", "mount", "umount", "cryptsetup close"])
+        luks_format = self.recorder.commands[4][0]
         self.assertIn("--key-file", luks_format)
         self.assertEqual(luks_format[-1], "/dev/sda1")
-        mkfs = self.recorder.commands[5][0]
+        mkfs = self.recorder.commands[6][0]
         self.assertEqual(mkfs[-1], "/dev/mapper/wraith-persistence")
         self.assertIn("encrypted persistence", out)
 
@@ -174,6 +176,20 @@ class PersistTests(unittest.TestCase):
 
     def test_key_file_needs_encrypt(self):
         self.assert_refused(["/dev/sda", "--yes", "--key-file", "/tmp/k"], "only goes with --encrypt")
+
+    def test_retries_while_the_partition_reappears(self):
+        attempts = []
+
+        def flaky(cmd, **kwargs):
+            self.recorder.run(cmd, **kwargs)
+            if cmd[0] == "mount":
+                attempts.append(cmd)
+                if len(attempts) < 3:
+                    raise persist.subprocess.CalledProcessError(32, cmd)
+        with mock.patch.object(persist, "run", flaky):
+            code, _out, err = self.main("/dev/sda", "--yes")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(attempts), 3)
 
     def test_failed_command_is_reported(self):
         def failing(cmd, **kwargs):

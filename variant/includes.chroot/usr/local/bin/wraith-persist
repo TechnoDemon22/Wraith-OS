@@ -176,9 +176,34 @@ def wait_for_partition(disk_name, timeout=15):
         time.sleep(0.5)
 
 
+def settle():
+    """Wait until udev has handled the new partition table and file system."""
+    try:
+        run(["udevadm", "settle"])
+    except (OSError, subprocess.CalledProcessError):
+        pass
+
+
+def retry(cmd, attempts=5):
+    """Run CMD, retrying while the new partition's device node settles.
+
+    After the partition table changes, udev re-reads it once more on its
+    own, and for a moment the partition (/dev/sda1) disappears and comes
+    back. A command that hits that moment fails; the next try works.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return run(cmd)
+        except subprocess.CalledProcessError:
+            if attempt == attempts:
+                raise
+            settle()
+            time.sleep(1)
+
+
 def write_config(device):
     mountpoint = tempfile.mkdtemp(prefix="wraith-persist-")
-    run(["mount", device, mountpoint])
+    retry(["mount", "-t", "ext4", device, mountpoint])
     try:
         with open(os.path.join(mountpoint, "persistence.conf"), "w", encoding="utf-8") as f:
             f.write(CONF_TEXT)
@@ -198,11 +223,9 @@ def set_up(disk, encrypt=False, key_file=None):
     run(["wipefs", "--all", "--quiet", name])
     script = f'label: gpt\n\ntype={LINUX_FS_TYPE}, name="{LABEL}"\n'
     run(["sfdisk", "--quiet", name], input=script, text=True)
-    try:
-        run(["udevadm", "settle"])
-    except (OSError, subprocess.CalledProcessError):
-        pass
+    settle()
     partition = wait_for_partition(name)
+    settle()
     device = partition
     key = ["--key-file", key_file] if key_file else []
     if encrypt:
@@ -212,7 +235,8 @@ def set_up(disk, encrypt=False, key_file=None):
         device = f"/dev/mapper/{MAPPER}"
     try:
         print("Creating the file system ...")
-        run(["mkfs.ext4", "-q", "-F", "-L", LABEL, device])
+        retry(["mkfs.ext4", "-q", "-F", "-L", LABEL, device])
+        settle()
         write_config(device)
     finally:
         if encrypt:

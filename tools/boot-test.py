@@ -328,6 +328,8 @@ def live_session(iso, outdir, shots, brand):
         run("wraith-persist (list)", "wraith-persist")
         boot.sudo("sudo finds /usr/local/bin", "sh -c 'echo $PATH; command -v wraith-persist'")
         boot.sudo("wraith-persist /dev/vda", "wraith-persist /dev/vda --yes; echo exit=$?", timeout=300)
+        boot.sudo("the new disk", "sh -c 'blkid -p /dev/vda1; wipefs /dev/vda1; lsblk -f /dev/vda; "
+                                  "grep -w ext4 /proc/filesystems || echo ext4 module not loaded'")
     finally:
         boot.stop()
     return desktop_ok
