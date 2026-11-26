@@ -26,6 +26,22 @@ if ! compgen -G "${APT_LISTS:-/var/lib/apt/lists}/*_Packages*" >/dev/null; then
     exit 0
 fi
 
+# Can APT install PKG? It needs a package record of its own, or (for a
+# virtual package) exactly one real package that provides it. A name
+# other packages merely refer to passes "apt-cache show" without output.
+# (Output is captured, not piped into grep -q: with pipefail, grep
+# quitting early can kill apt-cache with SIGPIPE and fail the check.)
+installable() {
+    local record providers
+    record=$(apt-cache show --no-all-versions "$1" 2>/dev/null || true)
+    case "$record" in
+        "Package: "*|*$'\n'"Package: "*) return 0 ;;
+    esac
+    providers=$(apt-cache showpkg "$1" 2>/dev/null |
+        awk '/^Reverse Provides:/ { list = 1; next } list && NF { print $1 }' | sort -u | wc -l)
+    [ "$providers" -eq 1 ]
+}
+
 missing=()
 dropped=()
 checked=0
@@ -53,9 +69,7 @@ for list in "$dir"/*.list.chroot "$dir"/*.list.binary; do
         [ "$active" = 1 ] || continue
         for pkg in $line; do
             checked=$((checked + 1))
-            # A name that other packages only refer to (no version of its
-            # own) passes "apt-cache show" silently but can't be installed
-            if ! apt-cache show --no-all-versions "$pkg" 2>/dev/null | grep -q '^Package:'; then
+            if ! installable "$pkg"; then
                 if [ "$optional" = 1 ]; then
                     unavailable+=("$pkg")
                 else
