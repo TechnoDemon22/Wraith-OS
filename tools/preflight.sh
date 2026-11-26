@@ -53,7 +53,9 @@ for list in "$dir"/*.list.chroot "$dir"/*.list.binary; do
         [ "$active" = 1 ] || continue
         for pkg in $line; do
             checked=$((checked + 1))
-            if ! apt-cache show --no-all-versions "$pkg" >/dev/null 2>&1; then
+            # A name that other packages only refer to (no version of its
+            # own) passes "apt-cache show" silently but can't be installed
+            if ! apt-cache show --no-all-versions "$pkg" 2>/dev/null | grep -q '^Package:'; then
                 if [ "$optional" = 1 ]; then
                     unavailable+=("$pkg")
                 else

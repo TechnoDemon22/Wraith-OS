@@ -9,8 +9,12 @@ from pathlib import Path
 import helpers
 
 FAKE_APT_CACHE = """#!/bin/sh
-# apt-cache show --no-all-versions PKG: succeed for packages in $AVAILABLE
-for pkg in $AVAILABLE; do [ "$pkg" = "$3" ] && exit 0; done
+# apt-cache show --no-all-versions PKG: a record for packages in $AVAILABLE;
+# names in $REFERENCED_ONLY exist only as references: no output, exit 0
+for pkg in $AVAILABLE; do
+    if [ "$pkg" = "$3" ]; then printf 'Package: %s\nVersion: 1.0\n\n' "$3"; exit 0; fi
+done
+for pkg in $REFERENCED_ONLY; do [ "$pkg" = "$3" ] && exit 0; done
 exit 100
 """
 
@@ -33,8 +37,8 @@ class PreflightTests(unittest.TestCase):
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def run_preflight(self, available):
-        env = {**self.env, "AVAILABLE": " ".join(available)}
+    def run_preflight(self, available, referenced_only=()):
+        env = {**self.env, "AVAILABLE": " ".join(available), "REFERENCED_ONLY": " ".join(referenced_only)}
         return subprocess.run(["bash", str(helpers.REPO / "tools/preflight.sh"), "--arch", "amd64", str(self.lists)],
                               env=env, capture_output=True, text=True, timeout=60)
 
@@ -49,6 +53,13 @@ class PreflightTests(unittest.TestCase):
         result = self.run_preflight(["foo"])
         self.assertEqual(result.returncode, 1)
         self.assertIn("typo-package (base.list.chroot)", result.stderr)
+
+    def test_referenced_only_package_counts_as_missing(self):
+        """apt knows the name (another package refers to it) but has no version."""
+        (self.lists / "base.list.chroot").write_text("foo\nghost\n")
+        result = self.run_preflight(["foo"], referenced_only=["ghost"])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ghost (base.list.chroot)", result.stderr)
 
     def test_architecture_blocks(self):
         (self.lists / "hw.list.chroot").write_text("#if ARCHITECTURES arm64\narm-only\n#endif\nfoo\n")
