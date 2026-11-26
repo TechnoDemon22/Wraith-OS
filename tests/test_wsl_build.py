@@ -73,6 +73,9 @@ class WslBuildTests(unittest.TestCase):
         win_root = str(self.drive)
         script(bin_dir / "sudo", 'echo "sudo $*" >>"$FAKE_LOG"\nexec env "$@"\n')
         script(bin_dir / "apt-get", 'echo "apt-get $*" >>"$FAKE_LOG"\n')
+        # Plenty of free space on "drive C:", whatever the test machine has
+        script(bin_dir / "df", 'echo "Filesystem 1K-blocks Used Available Use% Mounted on"\n'
+                               'echo "C: 1000000000 100 900000000 1% /mnt/c"\n')
         # printf, not echo: dash's echo would turn "\\t" in "C:\\Users\\test" into a tab
         script(bin_dir / "powershell.exe", "printf '%s\\r\\n' 'C:\\Users\\test\\Downloads'\n")
         script(bin_dir / "cmd.exe", 'case "$*" in\n'
