@@ -102,7 +102,7 @@ sudo ./build.sh --tools default
 | `--tools none` | Kali's core system only, with no tool collection. Fastest test build. |
 | `--tools headless` | Kali's command-line tools |
 | `--tools default` | Kali's standard selection (what the Kali ISO ships) |
-| `--tools ctf` | For CTF competitions: `default` plus Kali's forensics, reverse-engineering and crypto/stego sets, Ghidra, CyberChef and Volatility 3 |
+| `--tools ctf` | For CTF competitions: `default` plus Kali's forensics, reverse-engineering and crypto/stego sets, Ghidra and CyberChef. (Volatility 3 isn't in Kali right now: `pipx install volatility3`.) About 6 GB. |
 | `--tools large` / `everything` | Bigger Kali selections. `everything` is very large. |
 | `--with-defensive` | Adds Kali Purple's defensive sets (identify, protect, detect, respond, recover) |
 | `--slim` | Drops translations and docs for a smaller ISO |

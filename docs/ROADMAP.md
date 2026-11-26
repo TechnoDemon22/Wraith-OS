@@ -13,6 +13,12 @@
 - [x] Kali trademark audit and strict debranding
 - [x] Boot test in CI: every ISO boots in QEMU (BIOS, UEFI, live desktop)
   and reports boot time, idle RAM and failed services
+- [x] `wraith-persist`: persistence on a second disk or VM disk; the boot
+  test checks that a saved file survives a reboot
+- [x] `--tools ctf` for CTF competitions
+- [x] VirtualBox: shared folders, shared clipboard helper (clipboard still
+  to be tried in a real VirtualBox)
+- [ ] Persistence on the same USB stick the system boots from
 - [ ] **First boot on real hardware, VirtualBox and VMware; fix what breaks**
 - [ ] Measure Kali Xfce the same way and publish the comparison
 
